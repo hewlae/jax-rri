@@ -1,0 +1,36 @@
+[project]
+name = "jax-rri"
+version = "0.1.0"
+license = "LicenseRef-RRI-Terms AND Apache-2.0"
+license-files = ["LICENSE", "NOTICE", "LICENSES/Apache-2.0.txt"]
+requires-python = "==3.12.*"
+dependencies = [
+    "jax[cpu]==0.4.38",
+    "numpy==2.2.6",
+    "scipy==1.15.3",
+    "matplotlib>=3.8",
+    "pillow",
+]
+
+[project.scripts]
+rri = "rri.__main__:main"
+rri-verify = "rri.verification.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rri"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/rri", "/pyproject.toml", "/uv.lock", "/LICENSE", "/NOTICE",
+    "/LICENSES/Apache-2.0.txt", "/README.md", "/CHANGELOG.md",
+    "/.gitignore", "/docker/Dockerfile.intel",
+    "/docs/README.md", "/docs/distribution.md", "/docs/model.md",
+    "/docs/output-formats.md", "/docs/reproduction.md",
+    "/docs/design/execution-verification.md", "/docs/design/research-api-direction.md",
+    "/docs/release/v0.1-release-notes.md", "/scripts/check_direct_input.py",
+    "/scripts/ifx", "/scripts/visualize_hs.py",
+]
