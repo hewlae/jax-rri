@@ -1,0 +1,4 @@
+FROM intel/oneapi-hpckit:latest@sha256:e04b687f177216a8a92478af0735f1d69781f234bab989beb1dd64a511d1b146
+RUN apt-get update && apt-get install -y --no-install-recommends python3-numpy && rm -rf /var/lib/apt/lists/*
+ENV PYTHONPATH=/project PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+WORKDIR /project

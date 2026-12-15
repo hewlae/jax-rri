@@ -1,0 +1,18 @@
+jax-rri
+Copyright 2026 hewlae and jax-rri contributors
+
+Upstream Origin and Attribution Notice
+--------------------------------------
+原降雨流出氾濫（RRI）モデルプログラムの著作権は、土木研究所（ICHARM）にあります。
+本ソフトウェア（jax-rri）は、RRI-CUI 1.4.2.7 を参照して開発された非公式の改変 Python/JAX 実装（二次的著作物）であり、土木研究所（ICHARM）の公式配布物ではありません。
+
+The copyright of the original Rainfall-Runoff-Inundation (RRI) Model Program belongs to the Public Works Research Institute (ICHARM).
+jax-rri is an unofficial modified Python/JAX implementation referencing RRI-CUI 1.4.2.7, and is not an official distribution of the Public Works Research Institute (ICHARM).
+
+Upstream Terms Reminder (Informational Reference to LICENSE Part 1)
+-------------------------------------------------------------------
+本ファイルは Apache License, Version 2.0 第4条(d)に基づく帰属表示（NOTICE）です。原著作物（RRIモデル）には別途「降雨流出氾濫(RRI)モデルプログラム利用許諾規約」（更新日：2016-04-13、参照確認日：2026-12-08）が適用されます。計算結果を公表・頒布する際の「原プログラムの著作権が土木研究所（ICHARM）にある旨」および「改変されたプログラムによる計算結果である旨」の表示・継承、ならびに営利目的利用時の事前申請（窓口：chizai@pwri.go.jp）などについては、同梱の LICENSE 第1部（要約）および以下の公式規約原文を参照してください。
+
+This NOTICE file provides attribution notices pursuant to Section 4(d) of the Apache License, Version 2.0. Separate upstream conditions govern the underlying RRI Model Program (official terms updated 2016-04-13; accessed 2026-12-08), including attributing original copyright to the Public Works Research Institute (ICHARM) and stating modified-program provenance when publishing or distributing calculation results, preserving that requirement downstream, and submitting a prior commercial-use application (chizai@pwri.go.jp) for commercial use. See Part 1 (summary) of the accompanying LICENSE file and the authoritative official texts at:
+- https://www.pwri.go.jp/icharm/research/rri/rri_contract_j.html
+- https://www.icharm.pwri.go.jp/icharm/research/rri/rri_contract_e.html

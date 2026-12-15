@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+project="$PWD"
+data=${RRI_DATA_ROOT:-}
+if [[ -z "$data" || "$data" != /* || -L "$data" || ! -d "$data" || ! -w "$data" ]]; then
+    printf 'Set RRI_DATA_ROOT to an existing writable absolute directory (not a symlink)\n' >&2
+    exit 1
+fi
+data="$(cd -- "$data" && pwd -P)"
+docker=(docker)
+extra_mounts=()
+if [[ -n ${RRI_UPSTREAM_ROOT:-} ]]; then
+    upstream="$RRI_UPSTREAM_ROOT"
+    if [[ "$upstream" != /* || ! -d "$upstream" ]]; then
+        printf 'RRI_UPSTREAM_ROOT must be an existing absolute directory\n' >&2
+        exit 1
+    fi
+    upstream="$(cd -- "$upstream" && pwd -P)"
+    if [[ "$upstream" != "$data" && "$upstream" != "$data/"* ]]; then
+        extra_mounts+=(--mount "type=bind,source=$upstream,target=$upstream,readonly")
+    fi
+    extra_mounts+=(--env "RRI_UPSTREAM_ROOT=$upstream")
+fi
+image_name=${RRI_IFX_IMAGE:-local/jax-rri-intel:0.1}
+image="$("${docker[@]}" image inspect "$image_name" --format '{{.Id}}')"
+
+exec "${docker[@]}" run --rm --init --pull never --platform linux/amd64 \
+    --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+    --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,exec,nosuid,nodev \
+    --mount "type=bind,source=$project,target=/project,readonly" \
+    --mount "type=bind,source=$data,target=$data" ${extra_mounts[@]+"${extra_mounts[@]}"} \
+    --env "RRI_DATA_ROOT=$data" --env HOME=/tmp --env "RRI_IMAGE_ID=$image" \
+    --entrypoint bash "$image" -c \
+    'source /opt/intel/oneapi/setvars.sh --force >/dev/null && exec python3 -B -m rri.verification fortran "$@"' ifx "$@"
