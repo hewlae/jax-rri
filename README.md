@@ -47,6 +47,8 @@ uv run python scripts/visualize_hs.py /path/to/my-case /path/to/my-case/out \
 
 公式RRI-CUIの原版ソースがあれば、公開コードが生成する合成流域で新しいJAX計算とFortran比較を追試できます。公式ケース入力を使う比較には、別途その入力が必要です。保存済み参照資産は不要です。固定合成流域、乱数入力の一括検証、一件の再現方法は[検証・追試手順](docs/reproduction.md)を参照してください。
 
+検証手順と実行記録の扱いに関する設計は[再現性の設計方針](docs/design/reproducibility.md)を参照してください。
+
 ## 研究向けの利用
 
 通常の `rri run` はRRI形式の計算を行う入口です。利用者が推定問題や最適化を組むための研究向けAPIは後続リリースで設計します。[研究APIの設計方針](docs/design/research-api-direction.md)
