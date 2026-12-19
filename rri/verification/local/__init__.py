@@ -17,6 +17,9 @@ PROBES = {
     "coupling": ("X01", "X02", "F01"),
     "grid": ("G02", "R03"),
     "rk": ("T03",),
+    "outer": ("T05", "T05-shared", "G-minimum"),
+    "basin": ("A-hydraulic",),
+    "linked": ("T04-evidence",),
 }
 
 

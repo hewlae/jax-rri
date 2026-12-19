@@ -1,8 +1,8 @@
 """Check the direct-input CLI with a short run against the prepared rectangle case.
 
 Run from the repository root with `uv run --locked python scripts/check_direct_input.py`.
-Set RRI_DATA_ROOT to the external verification data directory first. The fixed
-case is the existing, hashed rectangle input used by the verification workflow.
+Set RRI_DATA_ROOT to the external verification data directory first. The official
+rectangle input is prepared using the verification workflow.
 Results are created under RRI_DATA_ROOT/diagnostics; the
 original and prior evidence are never modified.
 """
@@ -88,7 +88,8 @@ def check_live_outputs(case):
 
 def main():
     base = require_data()
-    original = base / 'cases/rectangle/47a8a1ec9e70a481/input'
+    original = prepare(base, 'rectangle') / 'input'
+    (base / 'diagnostics').mkdir(exist_ok=True)
     test = Path(tempfile.mkdtemp(prefix='input-ux-', dir=base / 'diagnostics'))
     case = test / 'case'
     source = test / 'source'
