@@ -26,6 +26,11 @@ fi
 image_name=${RRI_IFX_IMAGE:-local/jax-rri-intel:0.1}
 image="$("${docker[@]}" image inspect "$image_name" --format '{{.Id}}')"
 
+entry=(rri.verification fortran)
+if [[ ${1:-} == --local ]]; then
+    entry=(rri.verification.local)
+    shift
+fi
 exec "${docker[@]}" run --rm --init --pull never --platform linux/amd64 \
     --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
     --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,exec,nosuid,nodev \
@@ -33,4 +38,4 @@ exec "${docker[@]}" run --rm --init --pull never --platform linux/amd64 \
     --mount "type=bind,source=$data,target=$data" ${extra_mounts[@]+"${extra_mounts[@]}"} \
     --env "RRI_DATA_ROOT=$data" --env HOME=/tmp --env "RRI_IMAGE_ID=$image" \
     --entrypoint bash "$image" -c \
-    'source /opt/intel/oneapi/setvars.sh --force >/dev/null && exec python3 -B -m rri.verification fortran "$@"' ifx "$@"
+    'source /opt/intel/oneapi/setvars.sh --force >/dev/null && exec python3 -B -m "$@"' ifx "${entry[@]}" "$@"

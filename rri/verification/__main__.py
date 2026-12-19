@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .fixtures import CASES, VARIANTS, prepare, require_registered_case
+from .local import PROBES
 from ..paths import require_data
 
 
@@ -45,6 +46,8 @@ def main():
     sub.add_argument("--seed", type=int, required=True)
     sub.add_argument("--count", type=int, required=True)
     sub.add_argument("--start", type=int, default=0)
+    sub = commands.add_parser("local", help="compare internal states against a fresh ifx reference")
+    sub.add_argument("probe", choices=PROBES)
     commands.add_parser("check", help="run numerical and gradient checks")
     sub = commands.add_parser("calibrate", help="run the fixed synthetic calibration experiment")
     sub.add_argument("--target-train", type=Path, required=True)
@@ -100,6 +103,9 @@ def main():
             print(run_sweep(data, seed=args.seed, count=args.count, start=args.start))
         except SweepError as error:
             parser.exit(1, f"{error}\n")
+    elif args.command == "local":
+        from .local import run
+        print(run(data, args.probe))
     elif args.command == "check":
         from .assessment import verify
         print(verify(data))
