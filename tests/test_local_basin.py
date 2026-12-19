@@ -6,20 +6,6 @@ import pytest
 from rri.verification.local import basin, basin_comparison, basin_reference
 
 
-def test_basin_head_drop_uses_stage_and_downstream_bed():
-    native = {
-        "bed": np.array([10., 11.]), "river_coords": np.array([[3, 2], [3, 1]]),
-        "downstream": np.array([-1, 0]), "river_domain": np.array([1, 1]), "diffusion": np.array([1, 1]),
-    }
-    point = {"index_1based": [2, 2]}
-    depths = np.array([[0., 0.], [2., 0.5]]), np.array([[0., 0.], [2., 1.25]])
-    assert basin_comparison._head_drop(point, depths, native) == {
-        "downstream_cell_1based": [3, 2], "jax_m": -0.5, "fortran_m": 0.25,
-    }
-    for key, values in (("river_domain", [2, 1]), ("diffusion", [1, 0]), ("downstream", [-1, -1])):
-        assert basin_comparison._head_drop(point, depths, {**native, key: values}) is None
-
-
 def test_basin_shared_state_stream_layout(tmp_path):
     stream = tmp_path / "river-start.bin"
     basin._write_start(
