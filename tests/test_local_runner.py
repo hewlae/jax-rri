@@ -45,3 +45,24 @@ def test_local_record_distinguishes_mismatch_from_execution_error(monkeypatch, t
     assert record["status"] == {"pass": "passed", "mismatch": "failed"}.get(scenario, "error")
     assert record["checks"] == ["R02"]
     assert bool(record.get("error")) == (record["status"] == "error")
+
+
+def test_published_checks_are_registered_once_and_have_instructions():
+    from pathlib import Path
+
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    guide = (docs / "reproduction.md").read_text()
+    expected = {
+        "R02", "R03", "G02", "S01", "S02", "S03", "S04", "I01", "X01", "X02",
+        "F01", "T03", "T04-evidence", "T05", "T05-shared", "G-minimum", "A-hydraulic",
+    }
+    listed = [check for group in local.PROBES.values() for check in group]
+    assert sorted(listed) == sorted(expected)
+    for name, checks in local.PROBES.items():
+        module = local.probe(name)
+        assert all(callable(getattr(module, entry)) for entry in ("prepare", "run_ifx", "compare"))
+        link = f"verification/{name}.md"
+        assert f"]({link})" in guide
+        detail = (docs / link).read_text()
+        assert f"rri-verify local {name}" in detail
+        assert all(check in detail for check in checks)

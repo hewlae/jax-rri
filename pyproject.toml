@@ -40,6 +40,6 @@ include = [
     "/tests/test_public_physics.py", "/tests/test_coupled_execution.py",
     "/tests/test_synthetic_verification.py", "/tests/test_synthetic_scenarios.py",
     "/tests/test_random_basin.py", "/tests/test_sweep.py",
-    "/scripts/check_direct_input.py",
+    "/scripts/check_direct_input.py", "/scripts/check_native_io.py", "/tests/test_native_io.py",
     "/scripts/ifx", "/scripts/visualize_hs.py",
 ]
