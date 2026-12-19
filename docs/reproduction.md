@@ -1,16 +1,18 @@
 # 検証・追試
 
-この文書は、RRI利用者向けの通常実行ではなく、登録ケースを準備し、JAX計算とFortran参照を比較する手順です。自分の `RRI_Input.txt` を実行するだけなら `RRI_DATA_ROOT` や原版ファイルは不要です。[通常実行](../README.md#自分の-rri_inputtxt-を実行する)を参照してください。
-
-検証と実行記録の設計については[再現性の設計方針](design/reproducibility.md)を参照してください。
+このページでは、各自の環境で同じ検査を実行し、判定を読み取る方法を説明します。対象を選ぶときは[検証範囲と結果](verification/README.md)、数値の意味は[比較指標と判定基準](verification/criteria.md)を参照してください。自分の `RRI_Input.txt` を使う[通常実行](../README.md#自分の-rri_inputtxt-を実行する)には原版や検証用の設定は不要です。
 
 ## できることと必要な資産
 
-公開されたコードと公式配布物を使い、登録ケースの新しいJAX計算、必要に応じてFortran計算、両者の比較を行えます。原版、入力データ、ビルド、計算結果はリポジトリ外の `RRI_DATA_ROOT` に置きます。公式データの利用条件は個別に確認し、データをリポジトリへ追加しないでください。
+| 目的 | 手元に用意するもの |
+| --- | --- |
+| [pytest](README.md#開発者向けテスト) | ソースと Python の依存関係のみ |
+| [JAX の内部検査](#jax-の内部検査)・[通常実行の検査](#通常実行の入出力を確認する) | 外部データルートと公式 `rectangle` 入力。入出力の保存物検査には原版と Docker も必要 |
+| [合成流域](#合成河道付き小流域を原版と比較する)・[乱数入力](#乱数入力を一括で比較する) | 外部データルート、原版ソース、Makefile、Docker |
+| [公式ケース](#新しいjaxfortran比較を行う)・[校正と再生](#固定された校正再生実験) | 合成流域と同じものに加え、対象の公式入力。校正は `rectangle` から生成 |
+| [局所比較](#原版と同じ内部状態から計算する) | 合成流域と同じものに加え、グループによって `rectangle` または `solo30s` 入力 |
 
-公式配布物の `rectangle` 入力とRRI-CUI原版があれば、新しいJAX/Fortran比較を実施できます。比較では同じ入力でFortranを新たに計算し、その出力を参照として使うため、過去に保存した比較資産は必要ありません。[局所比較](#原版と同じ内部状態から計算する)も参照値を新たに生成します。過去の実行時に保存した原版や入力、参照出力は同梱しません。
-
-原版ソースだけで行う短い河道付き合成流域の比較手順は、[合成河道付き小流域](#合成河道付き小流域を原版と比較する)を参照してください。
+「登録ケース」は `rectangle` など、`rri-verify` が名前で扱える入力条件です。各自の環境で最初から参照値を生成できます。原版や公式入力の[利用条件](distribution.md)を確認し、原版・データ・ビルド・計算結果はリポジトリ外に置きます。
 
 Python 3.12、uvが必要です。Fortran参照を新たに計算する場合は、起動中のDocker（MacではDocker Desktop）が必要です。実行前に `docker version` を実行し、ClientとServerの両方が表示されることを確認してください。Apple Siliconでもコンテナは `linux/amd64` を使います。マウントに失敗した場合は、Docker Desktopのファイル共有設定で `RRI_DATA_ROOT` と、別途設定した場合は `RRI_UPSTREAM_ROOT` の場所を共有対象にしてください。Windowsは未検証です。wheel単独導入はサポート対象外のため、ソースチェックアウトから利用します。
 
@@ -60,11 +62,11 @@ cp -R "$cui/Project/rectangle/rain" "$cui/Project/rectangle/topo" \
 リポジトリのルートで、まずJAX側の準備と計算を行います。
 
 ```bash
-uv run rri-verify prepare rectangle
-uv run rri-verify jax rectangle
+uv run --locked rri-verify prepare rectangle
+uv run --locked rri-verify jax rectangle
 ```
 
-同じ入力をIntel Fortranでも計算する場合は、Dockerイメージを一度用意してからhelperを実行します。
+同じ入力をIntel Fortranでも計算する場合は、Dockerイメージを一度用意してから `./scripts/ifx` を実行します。
 
 ```bash
 docker build --platform linux/amd64 \
@@ -85,7 +87,7 @@ RRI_IFX_IMAGE=my-rri-intel:local ./scripts/ifx rectangle
 比較には各計算が表示した実行ディレクトリを渡します。`CASE`、`ID`、実行名は表示されたパスに置き換えてください。
 
 ```bash
-uv run rri-verify compare --check \
+uv run --locked rri-verify compare --check \
   "$RRI_DATA_ROOT/jax/rectangle/ID/JAX_RUN" \
   "$RRI_DATA_ROOT/fortran/rectangle/ID/FORTRAN_RUN"
 ```
@@ -93,14 +95,30 @@ uv run rri-verify compare --check \
 `rri-verify` は検証用コマンドです。モジュール形式でも同じ検証サブコマンドを実行できます。
 
 ```bash
-uv run python -m rri.verification prepare rectangle
+uv run --locked python -m rri.verification prepare rectangle
 ```
 
-`./scripts/ifx` はデータルートをDockerコンテナに同じ絶対パスでマウントし、その中でFortran検証入口を実行します。準備ケースやJAX/Fortranの実行記録は `RRI_DATA_ROOT` 配下に保存されます。検証用JAX実行はNPZ系列、snapshot、checkpoint、依存関係を含むソース記録を保持し、`jax --resume` から再開できます。
+`./scripts/ifx` はデータルートをDockerコンテナに同じ絶対パスでマウントし、その中でFortran の検証コマンドを実行します。準備ケースやJAX/Fortranの実行記録は `RRI_DATA_ROOT` 配下に保存されます。検証用の JAX 実行では NumPy の配列ファイル（NPZ）に時系列、比較時刻の格子出力（snapshot）、再開用の内部状態（checkpoint）を保存します。ソースと依存関係も記録します。
 
-`rri-verify compare --check` は、作成した `verification/compare-.../comparison.json` のパスを表示します。`thresholds` には各適用指標の `limit`（許容値）、`observed`（今回の指標値）、`passed`（判定）が入ります。rectangleでは共通の出力時刻における最大浸水深格子の `max_hs_absolute_m` と `max_hs_rmse_m` をそれぞれ1e-5 m以下か判定します。これは共通出力時刻の最大浸水深の比較であり、全時刻やRRI全機能の一致を示すものではありません。公式rectangleは河道セルが0で、この2指標の合格は河道流量・水位の検証を含みません。閾値と指標の定義は [`rri/verification/assessment.py`](../rri/verification/assessment.py) が基準です。実測値は実行環境や入力に応じて比較結果のJSONを確認してください。
+`compare --check` の結果は、表示された `verification/compare-…/comparison.json` にあります。`thresholds` で各指標の `observed`（比較で得た指標値）、`limit`（上限）、`passed`（合否）を確認します。`rectangle` では最大浸水深の2指標を判定し、河道は対象外です。[公式ケースの判定基準](verification/criteria.md#公式ケース)
 
-`rri-verify check` は上記の外部 `rectangle` 入力を使った内部整合性確認です。比較結果は、使った入力・環境・ソースおよび判定条件の範囲内で解釈してください。
+計算が完了しても、基準を超えた場合や判定基準がない場合、`--check` は結果を保存して非ゼロで終了します。比較に必要な入力の不一致や計算の中断で比較を実施できなかった場合は、合否を判断できません。`--check` を省くと比較表を作成しても閾値超過を終了コードには反映しません。
+
+### Solo 川の全期間比較
+
+`rectangle` の例で、公式入力のコピー元・コピー先、ケース名、実行パスを `solo30s` または `solo15s` に置き換えます。原版ソースと Docker イメージは共通です。各ケースの `input/` には `RRI_Input.txt`、`location.txt`、`rain/`、`topo/` を置きます。
+
+どちらも360時間の計算です。原版の実行には長時間かかるため、まず1ケースずつ実行してください。既存の参照を再利用するときは、対応する Fortran 実行ディレクトリを `compare` の第2引数に指定します。完了状態と入力ハッシュの一致を確認するほか、`run.json` で原版の版とビルド条件を確認してください。[全期間の比較結果](verification/README.md#solo-川の全期間比較)
+
+## JAX の内部検査
+
+公式の `rectangle` 入力と外部データルートを用意します。派生ケースはコマンドが生成します。
+
+```bash
+uv run --locked rri-verify check
+```
+
+表示された `verification/run-…/` の `verification.json` を開きます。有限差分との比較は `finite_difference`、刻みの細分化は `refinement_passed` と `coupling_refinement_passed`、再開は `restart` を確認します。原版との比較は含みません。[内部検査の項目と限界](verification/README.md#微分と校正)
 
 ## 合成河道付き小流域を原版と比較する
 
@@ -138,21 +156,7 @@ uv run --locked rri-verify compare --check \
 
 `ID` と `JAX_RUN` / `FORTRAN_RUN` は、各コマンドが表示する実際の実行パスに置き換えます。準備ケースは `RRI_DATA_ROOT/cases/CASE/ID/`、計算成果物は対応する `jax/` または `fortran/` 以下にあります。各runの `run.json` と準備ケースの `manifest.json` に実行・入力・ソース情報が記録され、比較指標は表示された `comparison.json` で確認できます。追試にはリポジトリのコミット（`git rev-parse HEAD`）、公式原版の版、コンパイラ環境、各runパスを控えてください。
 
-全ケースで外部刻み300秒を24ステップ（2時間）進みます。降雨量と初期貯留量は入力生成条件から計算し、各実行の水収支を確認します。乾燥・無降雨ケースでも所定の格子・観測・貯留の出力がすべて必要です。比較対象と許容値は次のとおりです。
-
-| 比較対象 | 範囲・時刻 | 許容値 |
-| --- | --- | --- |
-| `hs`（斜面浸水深） | 全8セル、1800・3600・5400・7200秒 | 最大絶対差 5e-6 m |
-| `hr`（河道水深）・`qr`（河道流量） | 内部河道3セル、1800・3600・5400・7200秒 | 最大絶対差はそれぞれ 5e-6 m、5e-6 m³/s |
-| 観測出力の水深・流量 | 2地点で3600秒・7200秒 | 最大絶対差はそれぞれ 5e-6 m、5e-6 m³/s |
-| 水収支残差 | 各モデル、24ステップ | 1e-9 m³以内 |
-| 累積雨量・流出量・貯留量 | `E15.7` の各印字値 | 比 `絶対差 / (0.5×10^(表示指数−7) m³ + 1e-12 m³)` が1以下 |
-
-水深・流量の許容差はFortran `F14.5` 印字の半桁に相当します。流量は直前300秒間の河道区間平均で、瞬間値ではありません。`hr` は河床基準の水深であり、標高基準の水位とは異なります。水収支の許容値は、約千m³規模を24ステップ積算する際の倍精度の丸めに余裕を持たせた値です。
-
-合成ケースの合格が示す範囲は、使用した設定・期間・出力時刻における実装間の一致です。実流域の精度、任意の地形や入力、長時間計算、全RRI機能の妥当性を保証するものではありません。
-
-合成ケースの定義は [`synthetic_basin.py`](../rri/verification/synthetic_basin.py)、比較条件と判定処理は [`rri/verification/synthetic_comparison.py`](../rri/verification/synthetic_comparison.py) を参照してください。
+[固定合成ケースと乱数ケースの判定基準](verification/criteria.md#固定合成ケースと乱数ケース)に、比較時刻・出力の丸め幅・水収支の読み方をまとめています。ケースの生成条件は [synthetic_basin.py](../rri/verification/synthetic_basin.py) を参照してください。
 
 ### 乱数入力を一括で比較する
 
@@ -211,11 +215,7 @@ uv run --locked rri-verify local river
 
 実行先にある `comparison.json` の `status` が `passed` なら全判定に合格、`failed` なら `result.failures` に不一致があり、`error` なら検査を完了できていません。中断された `running` も合格に含めません。失敗時は実行先の `ifx.log` と個別のビルドログを確認してください。入力・ソースの識別情報と実行環境は同じ JSON に残ります。生成された原版のコピーやバイナリを含むため、実行ディレクトリは公開しないでください。
 
-### 水理量の判定
-
-G-minimum、T04-evidence、A-hydraulic では、[量別の許容値](../rri/verification/local/hydraulic.py)を各要素に適用します。絶対差が「絶対許容値」と「相対許容値 × 原版の値の絶対値」の大きい方以下かを調べます。水深と体積に同じ尺度を使うため、体積と体積誤差の絶対許容値には各セルの参照面積を掛けます。流量は原版の絶対値がゼロ付近の許容幅を超えれば符号も照合します。時刻・採否・降雨の選択など、項目ごとに完全一致やビット一致を要求する箇所もあります。
-
-これらは旧局所試験で定めた浮動小数点の回帰判定値です。小さい水深や流量には絶対差、大きな値には相対差を許容し、一部セルの不一致も残します。実測値に対する精度や長期の流域計算の合否を示すものではありません。各試験の判定対象と、診断のために記録するだけの量は上の表のリンク先を参照してください。
+[水理量の判定](verification/criteria.md#水理量の判定)には、G-minimum、T04-evidence、A-hydraulic で使う量ごとの許容値を記載しています。
 
 ## 通常実行の入出力を確認する
 
@@ -226,7 +226,7 @@ G-minimum、T04-evidence、A-hydraulic では、[量別の許容値](../rri/veri
 `rri-verify jax` は登録ケースをNPZ系列、snapshot、checkpoint、実行時のソースと依存関係の記録とともに実行します。中断した計算を再開する場合は、同じ準備済み入力、実行ソース、`uv.lock`、計算環境、設定を使います。
 
 ```bash
-uv run rri-verify jax rectangle \
+uv run --locked rri-verify jax rectangle \
   --resume "$RRI_DATA_ROOT/jax/rectangle/ID/RUN/checkpoint-000030.npz"
 ```
 
@@ -235,29 +235,42 @@ uv run rri-verify jax rectangle \
 積分と出力平均の診断設定は検証用 `jax CASE` に限定されます。例えば、Runge–Kutta重みの河道流量平均と河道流量誤差制御を組み合わせるには次のように指定します。
 
 ```bash
-uv run rri-verify jax rectangle \
+uv run --locked rri-verify jax rectangle \
   --river-average runge-kutta --river-flux-tolerance 20 0.01
 ```
 
-同じ検証コマンドで `--epsilon`、`--max-attempts`、`--absolute-error`、`--step-scale` も指定できます。これらは登録ケースの数値検討用設定で、通常の `rri run` のRRI入力とは別のインターフェースです。詳細と限界は[モデルと検証](model.md)を参照してください。
+同じ検証コマンドで `--epsilon`、`--max-attempts`、`--absolute-error`、`--step-scale` も指定できます。これらは登録ケースの数値検討用設定で、通常の `rri run` のRRI入力とは別のインターフェースです。各設定の意味は[モデル仕様](model.md#積分と勾配)を参照してください。
 
 ## 固定された校正・再生実験
 
-`rri-verify calibrate` と `rri-verify replay` は、合成観測から粗度を推定して留保イベントで照合する固定検証実験です。Fortranの学習・留保runと、準備済み検証ケースが必要です。例えば次の順で実行します。
+`rri-verify calibrate` と `rri-verify replay` は、合成観測から粗度を推定して留保イベントで照合する固定検証実験です。公式 `rectangle` の入力と原版、Docker イメージを用意します。最初のコマンドで、推定に使う降雨と評価専用の別降雨の合成観測（名前の末尾が `-target` の2ケース）、別降雨で粗度を変更する前の結果（`rectangle-cal-holdout`）を原版で生成します。
 
 ```bash
 ./scripts/ifx rectangle-cal-train-target rectangle-cal-holdout-target rectangle-cal-holdout
-uv run rri-verify calibrate \
-  --target-train "$RRI_DATA_ROOT/fortran/TRAIN_TARGET/ID/RUN" \
-  --target-holdout "$RRI_DATA_ROOT/fortran/HOLDOUT_TARGET/ID/RUN"
+uv run --locked rri-verify calibrate \
+  --target-train "$RRI_DATA_ROOT/fortran/rectangle-cal-train-target/ID/RUN" \
+  --target-holdout "$RRI_DATA_ROOT/fortran/rectangle-cal-holdout-target/ID/RUN"
 ./scripts/ifx --prepared "$RRI_DATA_ROOT/cases/rectangle-cal-holdout-fit/ID"
-uv run rri-verify replay "$RRI_DATA_ROOT/calibration/RUN" \
+uv run --locked rri-verify replay "$RRI_DATA_ROOT/calibration/RUN" \
   "$RRI_DATA_ROOT/fortran/rectangle-cal-holdout/ID/RUN" \
   "$RRI_DATA_ROOT/fortran/rectangle-cal-holdout-fit/ID/RUN"
 ```
 
-これは固定ケースの検証実験で、任意のユーザー目的関数やパラメータ推定を受け付ける汎用APIではありません。研究用途のPython/JAX APIは後続リリースの設計課題です。[研究APIの設計方針](design/research-api-direction.md)
+`ID` と `RUN` はそれぞれの実行で表示された値に置き換えます。`calibrate` が表示するディレクトリの `calibration.json` で `holdout.fortran_input` を確認し、そのディレクトリを `./scripts/ifx --prepared` に渡します。
+
+`replay` が表示する `fortran-replay.json` で、`baseline.normalized_mse` と `fit.normalized_mse` を比較します。`improved` が `false` の場合も処理は正常終了します。[この実験で確認できる範囲](verification/README.md#微分と校正)
 
 ## 実行記録の保存先
 
-検証実行の比較表、環境、入力・ソース指紋、checkpointと補助出力は `RRI_DATA_ROOT` に保存されます。[モデルと検証の詳細](model.md)
+実行結果を報告するときは、JAX-RRI のコミット（`git rev-parse HEAD`）、入力・原版の版、設定、比較した量と判定を記録します。以下は `RRI_DATA_ROOT` からの相対パスです。
+
+| 確認したいこと | 参照先 |
+| --- | --- |
+| 登録ケースの生成条件と入力ハッシュ | `cases/CASE/ID/manifest.json` |
+| 実行の完了状態、計算環境、ビルドやソースの情報 | `jax/CASE/ID/RUN/run.json` と `fortran/CASE/ID/RUN/run.json` |
+| 流域の出力比較 | `verification/compare-…/comparison.json` の `thresholds` |
+| 局所比較 | `verification/local-…/comparison.json` の `status` と `result` |
+| JAX 内の検査 | `verification/run-…/verification.json` |
+| 粗度の校正と原版での再生 | `calibration/run-…/calibration.json` と `verification/replay-…/fortran-replay.json` |
+
+原版の複製や公式入力、ローカルの絶対パスを含む場合があります。結果を共有するときは[利用条件](distribution.md)を確認し、必要な集計値と再生成の条件を抜き出してください。
