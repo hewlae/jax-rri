@@ -9,8 +9,9 @@ import numpy as np
 
 from rri import solver
 from rri.domain import load_case
-from rri.solver import cash_karp, integrate, river_rates
+from rri.solver import integrate, river_rates
 
+from .basin_replay import probe, same_state_replay
 from .coupling_support import differences, read
 from .hydraulic import bitwise_tree, capture_control, river_trials, trace_trials
 
@@ -56,24 +57,6 @@ def read_attempts(path, count):
     if not attempts:
         raise ValueError(f"Empty basin attempt stream: {path}")
     return attempts
-
-
-@jax.jit
-def probe(volume, dt, graph, params, epsilon, minimum):
-    """Record the production Cash–Karp calculations via their RHS, including each stage's input."""
-    observations = []
-
-    def rhs(state):
-        rate, discharge = river_rates(state, params, graph)
-        observations.append(jnp.stack((state, state / graph.river_area, rate, discharge)))
-        return rate, discharge
-
-    final, volume_error, average, _ = cash_karp(rhs, volume, dt)
-    depth_error = volume_error / graph.river_area
-    reported = jax.lax.cond(dt == minimum, lambda _: river_rates(final, params, graph)[1],
-                            lambda _: average, operand=None)
-    return (jnp.stack(observations), final, volume_error, depth_error, jnp.max(depth_error) / epsilon,
-            reported, final / graph.river_area)
 
 
 @partial(jax.jit, static_argnames=("settings", "hot"))
@@ -130,6 +113,25 @@ def a_fixed(gates, label, values, ref, coords, area, *, mandatory):
         if np.any(mask):
             gates.observations[f"{label}_first_flow_{sign}"] = differences(stages[0, 3, mask],
                                                                         ref["stage"][0, 3, mask], coords[mask])
+
+
+def _head_drop(point, depths, native):
+    """Reconstruct the signed head drop only on interior diffusive reaches."""
+    stage, source = (i - 1 for i in point["index_1based"])
+    target = int(native["downstream"][source])
+    bed = native["bed"]
+    if (not native["diffusion"][source] or not 0 <= target < len(bed)
+            or target == source or native["river_domain"][target] == 2):
+        return None
+
+    def drop(depth):
+        levels = bed[[source, target]] + depth[stage, [source, target]]
+        return float(levels[0] - levels[1])
+
+    return {
+        "downstream_cell_1based": native["river_coords"][target].tolist(),
+        "jax_m": drop(depths[0]), "fortran_m": drop(depths[1]),
+    }
 
 
 def check_a(root, meta, gates):
@@ -207,11 +209,19 @@ def check_a(root, meta, gates):
     gates.require("A_adaptive_finished", bool(got) and not bool(incomplete) and got[-1]["next_time"] == t1)
     gates.equal("A_adaptive_trial_count", (int(count), len(got)), (len(ref), len(ref)))
     river_trials(gates, "A_adaptive", got, ref, t0, .1)
+    head_drops = {}
     for trial, (j, f) in enumerate(zip(got, ref), start=1):
         values = np.asarray(probe(j["volume"], j["dt"], shared, params, settings.epsilon, .1)[0])
         for field, idx, kind in (("volume", 0, "volume"), ("depth", 1, "depth"), ("net_rate", 2, "net_rate"), ("flow", 3, "flow")):
             gates.compare(f"A_attempt_{trial:02d}_stage_{field}", values[:, idx], f["stage"][:, idx],
                           kind, coords=coords, area=shared.river_area if kind == "volume" else None)
+        label = f"A_attempt_{trial:02d}_stage_flow"
+        check = gates.results[label]
+        if check.get("first_failure") and np.isfinite(values[:, 1]).all() and np.isfinite(f["stage"][:, 1]).all():
+            depths = values[:, 1], f["stage"][:, 1]
+            head_drops[label] = {
+                key: _head_drop(check[key], depths, native) for key in ("first_failure", "max_normalized")
+            }
         gates.compare(f"A_attempt_{trial:02d}_updated_volume", j["updated_volume"], f["volume"], "volume",
                       coords=coords, area=shared.river_area)
         gates.compare(f"A_attempt_{trial:02d}_flow_selected", j["flow"], f["time_integral_times_six"] / (6 * f["dt"]),
@@ -230,3 +240,13 @@ def check_a(root, meta, gates):
     }
     gates.arrays["A_adaptive_native_trace"] = np.asarray(native_trace)[:int(count)]
     gates.observations["A_shared_hotspot_mean_flow"] = [float(integral[hot] / case.dt), float(end_q[hot])]
+    gates.observations["A_stage_flow_head_drops"] = head_drops
+    # Pair attempts only when the trace identifies the same trials, including retries.
+    pairing = ("A_reference_completed", "A_adaptive_finished", "A_adaptive_trial_count",
+               "A_adaptive_time", "A_adaptive_next_time", "A_adaptive_reject")
+    unmatched = [key for key in pairing if not gates.results[key]["passed"]]
+    gates.observations["A_same_state_replay"] = {
+        "unmatched_checks": unmatched,
+        **same_state_replay(ref, shared, params, coords, epsilon=settings.epsilon, minimum=.1,
+                            jax_trials=None if unmatched else got),
+    }
