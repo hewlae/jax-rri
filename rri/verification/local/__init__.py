@@ -13,6 +13,10 @@ from ..reference import VERSION, utc_now
 SOURCE_SHA256 = "700fc9334a6c9012bd305b1025bd51026e286f29ee28fc6f979522b54bb6d077"
 PROBES = {
     "river": ("R02",),
+    "surface": ("S01", "S02", "S03", "S04", "I01"),
+    "coupling": ("X01", "X02", "F01"),
+    "grid": ("G02", "R03"),
+    "rk": ("T03",),
 }
 
 
