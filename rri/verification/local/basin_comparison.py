@@ -9,8 +9,9 @@ import numpy as np
 
 from rri import solver
 from rri.domain import load_case
-from rri.solver import cash_karp, integrate, river_rates
+from rri.solver import integrate, river_rates
 
+from .basin_replay import check_same_state, probe
 from .coupling_support import differences, read
 from .hydraulic import bitwise_tree, capture_control, river_trials, trace_trials
 
@@ -56,24 +57,6 @@ def read_attempts(path, count):
     if not attempts:
         raise ValueError(f"Empty basin attempt stream: {path}")
     return attempts
-
-
-@jax.jit
-def probe(volume, dt, graph, params, epsilon, minimum):
-    """Record the production Cash–Karp calculations via their RHS, including each stage's input."""
-    observations = []
-
-    def rhs(state):
-        rate, discharge = river_rates(state, params, graph)
-        observations.append(jnp.stack((state, state / graph.river_area, rate, discharge)))
-        return rate, discharge
-
-    final, volume_error, average, _ = cash_karp(rhs, volume, dt)
-    depth_error = volume_error / graph.river_area
-    reported = jax.lax.cond(dt == minimum, lambda _: river_rates(final, params, graph)[1],
-                            lambda _: average, operand=None)
-    return (jnp.stack(observations), final, volume_error, depth_error, jnp.max(depth_error) / epsilon,
-            reported, final / graph.river_area)
 
 
 @partial(jax.jit, static_argnames=("settings", "hot"))
@@ -201,6 +184,8 @@ def check_a(root, meta, gates):
     gates.observations["A_reference_attempts"] = len(ref)
     gates.observations["A_reference_rejected"] = sum(row["rejected"] for row in ref)
     gates.require("A_reference_completed", not ref[-1]["rejected"] and ref[-1]["next_time"] == t1)
+    check_same_state(gates, ref, shared, params, coords, epsilon=settings.epsilon, minimum=.1)
+
     result, got, observer = a_capture(volume, t0, shared, params, settings, hot)
     v, integral, incomplete, count, _, _ = result
     gates.require("A_adaptive_jax_observer_unchanged", observer)
