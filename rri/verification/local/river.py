@@ -3,13 +3,16 @@
 import ast
 from hashlib import sha256
 from inspect import getsource
+import math
 from pathlib import Path
+import random
 import struct
 import subprocess
 
 
 _RIVER_SOURCE_SHA256 = "5c3a0546e814bfc2f58bf51d65ab8c3f13d9754ecbd12310a8e34d091c49a9d6"
 _TOLERANCE = 1e-12
+_ROUNDOFF_SEED = 20261220
 _INPUT_RECORD = struct.Struct("<3i6d")
 _OUTPUT_RECORD = struct.Struct("<12d3i")
 
@@ -58,7 +61,7 @@ end program
 """
 
 
-def _cases():
+def _boundary_cases():
     delta = 2.0 ** -30
     rows = []
     for name, offset in (("below", -delta), ("equal", 0), ("above", delta)):
@@ -77,7 +80,43 @@ def _cases():
         ("outlet-level-cancellation", (1, 1, 1), (1000, 1000, 1000.1), (0, 0.1, 0)),
         ("interior-level-cancellation", (1, 1, 1), (1000, 1000.3, 1000), (0.3, 0, 0)),
     ))
+    for parity, fraction in (("even", 0.5), ("odd", 1.5)):
+        depth = 0.5 + fraction * math.ulp(1000.5)
+        for side, direction in (("below", -math.inf), ("above", math.inf)):
+            rows.append((f"midpoint-{parity}-{side}", (1, 1, 1), (1000,) * 3,
+                         (math.nextafter(depth, direction), depth, 0)))
+    # A seeded search found small flow differences on these interior and outlet edges.
+    # The differences themselves are not required to recur.
+    rows.extend((
+        ("roundoff-interior", (1, 1, 1), (0, 0, 0), (0.6952199299553532, 0.5861899994799354, 0)),
+        ("roundoff-outlet", (1, 1, 1), (0, 0, 0), (0.3836406024267614, 0.47597596426483724, 0)),
+    ))
     return rows
+
+
+def _roundoff_cases():
+    """Use the same depth pairs at two datums, with unit storage area."""
+    rows = []
+    rng = random.Random(_ROUNDOFF_SEED)
+    for index in range(32):
+        depth = 0.05 + 0.8 * rng.random()
+        higher = depth + 0.01 + 0.2 * rng.random()
+        pairs = (
+            ("forward", higher, depth),
+            ("reverse", depth, higher),
+            ("below", math.nextafter(depth, -math.inf), depth),
+            ("equal", depth, depth),
+            ("above", math.nextafter(depth, math.inf), depth),
+        )
+        for bed in (0, 1000):
+            for kind, first, second in pairs:
+                name = f"roundoff-{index:02d}-{bed}-{kind}"
+                rows.append((name, (1, 1, 1), (bed,) * 3, (first, second, 0)))
+    return rows
+
+
+def _cases():
+    return _boundary_cases() + _roundoff_cases()
 
 
 def _input_bytes():
@@ -165,8 +204,6 @@ def _jax_rows(cases):
 
 
 def _read_output(path, count):
-    import math
-
     raw = path.read_bytes()
     if len(raw) != count * _OUTPUT_RECORD.size:
         raise ValueError(f"Unexpected river output size: {path}")
@@ -176,10 +213,42 @@ def _read_output(path, count):
     return raw
 
 
+def _balanced(rate):
+    # Three independently accumulated rates can differ from zero by rounding.
+    scale = math.fsum(abs(float(value)) for value in rate)
+    return abs(math.fsum(rate)) <= 16 * math.ulp(scale)
+
+
+def _roundoff_summary(cases):
+    # Even if both solvers agree, adding the bed elevation can erase a depth difference.
+    unequal = [row for row in cases.values() if row["volume_m3"][0] != row["volume_m3"][1]]
+    summary = {
+        "states": len(cases),
+        "unequal_depth_states": len(unequal),
+        "zero_gradient_given_unequal_depth": {
+            model: sum(row["interior_gradient"][model] == 0 for row in unequal)
+            for model in ("fortran", "jax")
+        },
+        "different_donor": [name for name, row in cases.items() if not row["checks"]["donor"]],
+        "different_wet_donor": [name for name, row in cases.items() if not row["checks"]["wet_donor"]],
+    }
+    for key in ("flow_m3s", "net_rate_m3s", "gradient", "wet_depth_m"):
+        errors = {name: row[key]["max_abs"] for name, row in cases.items()}
+        summary[key] = {
+            "different_cases": sum(error != 0 for error in errors.values()),
+            "max_abs": max(errors.values()),
+        }
+        if key in ("flow_m3s", "net_rate_m3s"):
+            exceeded = [name for name, error in errors.items() if error > _TOLERANCE]
+            summary[key].update(above_tolerance_count=len(exceeded), above_tolerance=exceeded)
+    return summary
+
+
 def compare(root: Path) -> dict:
     import numpy as np
 
-    cases = _cases()
+    sampled = _roundoff_cases()
+    cases = _boundary_cases() + sampled
     if (root / "boundary-input.bin").read_bytes() != _input_bytes():
         raise ValueError("Unexpected river boundary input")
     recorded = _read_output(root / "boundary-output.bin", len(cases))
@@ -188,6 +257,8 @@ def compare(root: Path) -> dict:
     failures = []
     for index, (case, ref, jax_row) in enumerate(zip(cases, _OUTPUT_RECORD.iter_unpack(recorded), _jax_rows(cases), strict=True)):
         name, diffusion, bed, volume = case
+        if any(sign not in (-1, 1) for sign in ref[12:14]):
+            raise ValueError(f"Invalid recorded river donor: {name}")
         flow, rate, gradient, depth, donor, observer_equal = jax_row
         offset = index * _OUTPUT_RECORD.size
         end = offset + 6 * 8
@@ -205,22 +276,30 @@ def compare(root: Path) -> dict:
         wet = depth > 0
         ref_wet = np.asarray(ref[9:11]) > 0
         checks = {
-            "donor": donor.tolist() == list(ref[12:14]),
-            "wet_donor": wet.tolist() == ref_wet.tolist(),
             "jax_observer_bitwise_equal": observer_equal,
             "fortran_observer_bitwise_equal": same,
+            "donor": donor.tolist() == list(ref[12:14]),
+            "wet_donor": wet.tolist() == ref_wet.tolist(),
             "flow": observed_errors["flow_m3s"]["max_abs"] <= _TOLERANCE,
             "net_rate": observed_errors["net_rate_m3s"]["max_abs"] <= _TOLERANCE,
+            "jax_rate_balanced": _balanced(rate),
+            "fortran_rate_balanced": _balanced(ref[3:6]),
         }
-        report[name] = {
+        row = {
             "bed_m": bed, "volume_m3": volume, "diffusion": diffusion,
             "donor_fortran": list(ref[12:14]), "donor_jax": donor.tolist(),
             "wet_fortran": ref_wet.tolist(), "wet_jax": wet.tolist(),
             **observed_errors, "checks": checks,
+            "interior_gradient": {"fortran": ref[6], "jax": float(gradient[0])},
+            "interior_flow_m3s": {"fortran": ref[0], "jax": float(flow[0])},
         }
+        report[name] = row
         failures.extend(f"{name}: {check}" for check, passed in checks.items() if not passed)
+    roundoff = {name: report[name] for name, *_ in sampled}
     return {
         "cases": report, "absolute_tolerance_m3s": _TOLERANCE,
-        "fortran_observer_bitwise_equal": all(row["checks"]["fortran_observer_bitwise_equal"] for row in report.values()),
+        "roundoff": {"seed": _ROUNDOFF_SEED, "summary": _roundoff_summary(roundoff)},
+        "fortran_observer_bitwise_equal": all(row["checks"]["fortran_observer_bitwise_equal"]
+                                               for row in report.values()),
         "failures": failures,
     }
