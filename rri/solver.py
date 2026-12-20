@@ -143,7 +143,8 @@ def river_rates(volume, params, graph):
     water = jnp.maximum(jnp.where(rising_bed, donor_level - receiving_bed, donor_stage), 0.0)
     section = edges.width * water
     radius = section / (edges.width + 2 * water)
-    flow = square_root(jnp.abs(gradient)) / params.river_n[source] * positive_power(radius, 2 / 3) * section
+    # Match the factor order observed in the reference ifx build for rectangular channels.
+    flow = section * positive_power(radius, 2 / 3) * square_root(jnp.abs(gradient)) / params.river_n[source]
     flow = jnp.where(forwards, flow, -flow)
     # A promoted kinematic outlet can report flow to itself, with no net transfer.
     net_flow = jnp.where(source == target, 0.0, flow)

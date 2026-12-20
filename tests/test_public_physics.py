@@ -6,7 +6,7 @@ import numpy as np
 
 from rri.domain import Edges, Graph, Initial, Parameters, Forcing
 from rri.runtime import configure_jax
-from rri.solver import Settings, advance, crest_exchange, initial_state, river_depth, river_volume
+from rri.solver import Settings, advance, crest_exchange, initial_state, river_depth, river_rates, river_volume
 
 configure_jax()
 
@@ -36,6 +36,37 @@ def test_river_depth_volume_conversion_uses_reach_area():
     volume = river_volume(depths, graph)
     np.testing.assert_allclose(volume, [5.0])
     np.testing.assert_allclose(river_depth(volume, graph), depths)
+
+
+def test_rectangular_manning_flow_and_roughness_gradient():
+    # The single edge is oriented 0 -> 1. Either endpoint can supply water.
+    edge = Edges(np.array([0], dtype=np.int32), np.array([1], dtype=np.int32),
+                 np.array([20.0]), np.array([4.0]), np.array([False]))
+    graph = Graph(
+        elevation=np.zeros(2), slope_outlet=np.zeros(2, dtype=bool), slope=_empty_edges(),
+        river_cell=np.array([0, 1], dtype=np.int32), river_outlet=np.zeros(2, dtype=bool),
+        river=edge, bank_depth=np.ones(2), levee=np.zeros(2), reach_length=np.full(2, 20.0),
+        river_area=np.full(2, 80.0), area=100.0,
+    )
+    params = Parameters(*(jnp.zeros(2) for _ in Parameters._fields))
+    graph = _as_jax(graph)
+    n = 0.035
+    for depths, sign in (([1.5, 0.5], 1), ([0.5, 1.5], -1)):
+        volume = river_volume(jnp.array(depths), graph)
+        # A = b h, R = A / (b + 2 h), S = |h0 - h1| / L.
+        section = 4.0 * 1.5
+        radius = section / (4.0 + 2 * 1.5)
+        expected = sign * section * radius ** (2 / 3) * np.sqrt(1.0 / 20.0) / n
+
+        def flow(roughness):
+            p = params._replace(river_n=jnp.full(2, roughness))
+            return river_rates(volume, p, graph)[1][0]
+
+        rates, _ = river_rates(volume, params._replace(river_n=jnp.full(2, n)), graph)
+        np.testing.assert_allclose(flow(n), expected, rtol=1e-12)
+        np.testing.assert_allclose(rates, [-expected, expected], rtol=1e-12)
+        np.testing.assert_allclose(jnp.sum(rates), 0.0, atol=1e-12)
+        np.testing.assert_allclose(jax.grad(flow)(n), -expected / n, rtol=1e-12)
 
 
 def test_crest_exchange_sign_and_zero_surface_difference():
