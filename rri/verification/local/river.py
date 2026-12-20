@@ -80,6 +80,17 @@ def _boundary_cases():
         ("outlet-level-cancellation", (1, 1, 1), (1000, 1000, 1000.1), (0, 0.1, 0)),
         ("interior-level-cancellation", (1, 1, 1), (1000, 1000.3, 1000), (0.3, 0, 0)),
     ))
+    for parity, fraction in (("even", 0.5), ("odd", 1.5)):
+        depth = 0.5 + fraction * math.ulp(1000.5)
+        for side, direction in (("below", -math.inf), ("above", math.inf)):
+            rows.append((f"midpoint-{parity}-{side}", (1, 1, 1), (1000,) * 3,
+                         (math.nextafter(depth, direction), depth, 0)))
+    # A seeded search found small flow differences on these interior and outlet edges.
+    # The differences themselves are not required to recur.
+    rows.extend((
+        ("roundoff-interior", (1, 1, 1), (0, 0, 0), (0.6952199299553532, 0.5861899994799354, 0)),
+        ("roundoff-outlet", (1, 1, 1), (0, 0, 0), (0.3836406024267614, 0.47597596426483724, 0)),
+    ))
     return rows
 
 
@@ -218,8 +229,8 @@ def _roundoff_summary(cases):
             model: sum(row["interior_gradient"][model] == 0 for row in unequal)
             for model in ("fortran", "jax")
         },
-        "different_donor": [name for name, row in cases.items() if not row["matches"]["donor"]],
-        "different_wet_donor": [name for name, row in cases.items() if not row["matches"]["wet_donor"]],
+        "different_donor": [name for name, row in cases.items() if not row["checks"]["donor"]],
+        "different_wet_donor": [name for name, row in cases.items() if not row["checks"]["wet_donor"]],
     }
     for key in ("flow_m3s", "net_rate_m3s", "gradient", "wet_depth_m"):
         errors = {name: row[key]["max_abs"] for name, row in cases.items()}
@@ -236,14 +247,13 @@ def _roundoff_summary(cases):
 def compare(root: Path) -> dict:
     import numpy as np
 
-    boundary = _boundary_cases()
-    cases = boundary + _roundoff_cases()
+    sampled = _roundoff_cases()
+    cases = _boundary_cases() + sampled
     if (root / "boundary-input.bin").read_bytes() != _input_bytes():
         raise ValueError("Unexpected river boundary input")
     recorded = _read_output(root / "boundary-output.bin", len(cases))
     quiet = _read_output(root / "boundary-quiet.bin", len(cases))
     report = {}
-    roundoff = {}
     failures = []
     for index, (case, ref, jax_row) in enumerate(zip(cases, _OUTPUT_RECORD.iter_unpack(recorded), _jax_rows(cases), strict=True)):
         name, diffusion, bed, volume = case
@@ -268,34 +278,28 @@ def compare(root: Path) -> dict:
         checks = {
             "jax_observer_bitwise_equal": observer_equal,
             "fortran_observer_bitwise_equal": same,
-        }
-        matches = {
             "donor": donor.tolist() == list(ref[12:14]),
             "wet_donor": wet.tolist() == ref_wet.tolist(),
             "flow": observed_errors["flow_m3s"]["max_abs"] <= _TOLERANCE,
             "net_rate": observed_errors["net_rate_m3s"]["max_abs"] <= _TOLERANCE,
+            "jax_rate_balanced": _balanced(rate),
+            "fortran_rate_balanced": _balanced(ref[3:6]),
         }
         row = {
             "bed_m": bed, "volume_m3": volume, "diffusion": diffusion,
             "donor_fortran": list(ref[12:14]), "donor_jax": donor.tolist(),
             "wet_fortran": ref_wet.tolist(), "wet_jax": wet.tolist(),
             **observed_errors, "checks": checks,
+            "interior_gradient": {"fortran": ref[6], "jax": float(gradient[0])},
+            "interior_flow_m3s": {"fortran": ref[0], "jax": float(flow[0])},
         }
-        if index < len(boundary):
-            checks.update(matches)
-            report[name] = row
-        else:
-            checks.update(jax_rate_balanced=_balanced(rate), fortran_rate_balanced=_balanced(ref[3:6]))
-            roundoff[name] = {
-                **row, "matches": matches,
-                "interior_gradient": {"fortran": ref[6], "jax": float(gradient[0])},
-                "interior_flow_m3s": {"fortran": ref[0], "jax": float(flow[0])},
-            }
+        report[name] = row
         failures.extend(f"{name}: {check}" for check, passed in checks.items() if not passed)
+    roundoff = {name: report[name] for name, *_ in sampled}
     return {
         "cases": report, "absolute_tolerance_m3s": _TOLERANCE,
-        "roundoff": {"seed": _ROUNDOFF_SEED, "cases": roundoff, "summary": _roundoff_summary(roundoff)},
+        "roundoff": {"seed": _ROUNDOFF_SEED, "summary": _roundoff_summary(roundoff)},
         "fortran_observer_bitwise_equal": all(row["checks"]["fortran_observer_bitwise_equal"]
-                                               for row in (*report.values(), *roundoff.values())),
+                                               for row in report.values()),
         "failures": failures,
     }

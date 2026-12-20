@@ -200,7 +200,7 @@ uv run --locked rri-verify local river
 
 | コマンド末尾 | 調べる処理 | 追加で用意する入力 |
 | --- | --- | --- |
-| `river` | [R02 河道の流向と乾湿・丸め差の診断](verification/river.md) | なし |
+| `river` | [R02 河道の流向と乾湿・水面標高の丸め](verification/river.md) | なし |
 | `surface` | [S01〜S04 斜面流、I01 浸透](verification/surface.md) | なし |
 | `rk` | [T03 適応刻みの採否と負値処理](verification/rk.md) | なし |
 | `grid` | [G02 格子初期化、R03 河道流出口](verification/grid.md) | `rectangle` |
