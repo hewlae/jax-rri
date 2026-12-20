@@ -24,4 +24,4 @@ uv sync --locked
 uv run --locked pytest
 ```
 
-pytest は外部データ、`RRI_DATA_ROOT`、原版、Docker を使いません。[検証範囲と結果](verification/README.md)で、pytest が調べる項目と別途原版を実行する項目を確認できます。
+pytest は外部データ、`RRI_DATA_ROOT`、原版、Docker を使いません。河道3セルの345状態については、同梱の Fortran 参照値と JAX の計算結果を照合します。[検証範囲と結果](verification/README.md)で、pytest が調べる項目と別途原版を実行する項目を確認できます。

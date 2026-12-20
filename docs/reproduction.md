@@ -6,13 +6,13 @@
 
 | 目的 | 手元に用意するもの |
 | --- | --- |
-| [pytest](README.md#開発者向けテスト) | ソースと Python の依存関係のみ |
+| [pytest](README.md#開発者向けテスト)・[R02 の同梱参照値との比較](#r02-の参照値を再生成する) | ソースと Python の依存関係のみ |
 | [JAX の内部検査](#jax-の内部検査)・[通常実行の検査](#通常実行の入出力を確認する) | 外部データルートと公式 `rectangle` 入力。入出力の保存物検査には原版と Docker も必要 |
 | [合成流域](#合成河道付き小流域を原版と比較する)・[乱数入力](#乱数入力を一括で比較する) | 外部データルート、原版ソース、Makefile、Docker |
 | [公式ケース](#新しいjaxfortran比較を行う)・[校正と再生](#固定された校正再生実験) | 合成流域と同じものに加え、対象の公式入力。校正は `rectangle` から生成 |
 | [局所比較](#原版と同じ内部状態から計算する) | 合成流域と同じものに加え、グループによって `rectangle` または `solo30s` 入力 |
 
-「登録ケース」は `rectangle` など、`rri-verify` が名前で扱える入力条件です。各自の環境で最初から参照値を生成できます。原版や公式入力の[利用条件](distribution.md)を確認し、原版・データ・ビルド・計算結果はリポジトリ外に置きます。
+「登録ケース」は `rectangle` など、`rri-verify` が名前で扱える入力条件です。各自の環境で最初から参照値を生成できます。原版や公式入力の[利用条件](distribution.md)を確認してください。追試で利用者が取得する原版と公式入力、および手元で生成するビルドと計算結果は、リポジトリ外のデータルートに置きます。
 
 Python 3.12、uvが必要です。Fortran参照を新たに計算する場合は、起動中のDocker（MacではDocker Desktop）が必要です。実行前に `docker version` を実行し、ClientとServerの両方が表示されることを確認してください。Apple Siliconでもコンテナは `linux/amd64` を使います。マウントに失敗した場合は、Docker Desktopのファイル共有設定で `RRI_DATA_ROOT` と、別途設定した場合は `RRI_UPSTREAM_ROOT` の場所を共有対象にしてください。Windowsは未検証です。wheel単独導入はサポート対象外のため、ソースチェックアウトから利用します。
 
@@ -216,6 +216,23 @@ uv run --locked rri-verify local river
 実行先にある `comparison.json` の `status` が `passed` なら全判定に合格、`failed` なら `result.failures` に不一致があり、`error` なら検査を完了できていません。中断された `running` も合格に含めません。失敗時は実行先の `ifx.log` と個別のビルドログを確認してください。入力・ソースの識別情報と実行環境は同じ JSON に残ります。生成された原版のコピーやバイナリを含むため、実行ディレクトリは公開しないでください。
 
 [水理量の判定](verification/criteria.md#水理量の判定)には、G-minimum、T04-evidence、A-hydraulic で使う量ごとの許容値を記載しています。
+
+### R02 の参照値を再生成する
+
+通常の pytest と CI は、独自に作成した345状態の[同梱参照値](../tests/fixtures/river-reference.json)を使い、原版や Docker を起動せずに JAX と照合します。同梱データは、記録処理を加えた場合と加えない場合の Intel Fortran の計算結果です。次のコマンドで入力と参照値のハッシュを検査し、原版を実行したときと同じ基準で数値を比較します。
+
+```sh
+uv run --locked pytest tests/test_local_river.py::test_river_fortran_reference
+```
+
+参照値を新たに計算する場合は、上記の準備後に `uv run --locked rri-verify local river` を実行します。表示された `local-river-…` の実行ディレクトリを `local_river_run_dir` に設定し、計算結果を別ファイルに書き出します。
+
+```sh
+uv run --locked python scripts/export_river_reference.py "$local_river_run_dir" > "$local_river_run_dir/river-reference.json"
+diff -u tests/fixtures/river-reference.json "$local_river_run_dir/river-reference.json"
+```
+
+書き出しには R02 の比較に合格した記録を使います。JSON に差があれば、入力、ifx の版・フラグ、記録処理の有無と判定結果を確認してから更新を判断してください。実行ディレクトリには原版のコピーやバイナリが含まれるため公開しないでください。
 
 ## 通常実行の入出力を確認する
 
