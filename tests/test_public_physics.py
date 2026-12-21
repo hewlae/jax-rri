@@ -81,24 +81,29 @@ def test_crest_exchange_sign_and_zero_surface_difference():
     assert float(river_higher) < 0.0
 
 
-def test_forward_and_adjoint_step_loops_match_after_adaptive_retries():
+def _two_cell_slope(*, length=1.0, depth=0.2, duration=100.0):
     edge = Edges(np.array([0], dtype=np.int32), np.array([1], dtype=np.int32),
-                 np.array([1.0]), np.array([1.0]), np.array([True]))
+                 np.array([length]), np.array([length]), np.array([True]))
     graph = Graph(
         elevation=np.array([1.0, 0.0]), slope_outlet=np.array([False, True]), slope=edge,
         river_cell=np.array([], dtype=np.int32), river_outlet=np.array([], dtype=bool),
         river=_empty_edges(), bank_depth=np.array([]), levee=np.array([]), reach_length=np.array([]),
-        river_area=np.array([]), area=1.0,
+        river_area=np.array([]), area=length**2,
     )
     params = Parameters(
         slope_n=np.full(2, 0.04), river_n=np.array([]), soil_depth=np.zeros(2),
         porosity=np.zeros(2), ksv=np.zeros(2), suction=np.zeros(2),
         ka=np.zeros(2), matrix_porosity=np.zeros(2), beta=np.zeros(2),
     )
-    forcing = Forcing(times=jnp.array([0.0, 100.0]), rain=jnp.zeros((2, 2)))
-    initial = Initial(slope=np.array([0.2, 0.0]), river=np.array([]), infiltration=np.zeros(2))
+    forcing = Forcing(times=jnp.array([0.0, duration]), rain=jnp.zeros((2, 2)))
+    initial = Initial(slope=np.array([depth, 0.0]), river=np.array([]), infiltration=np.zeros(2))
     graph, params, initial = map(_as_jax, (graph, params, initial))
     state = initial_state(graph, initial)
+    return graph, params, forcing, state
+
+
+def test_forward_and_adjoint_step_loops_match_after_adaptive_retries():
+    graph, params, forcing, state = _two_cell_slope()
     gauge = jnp.array([], dtype=jnp.int32)
     forward, _ = advance(state, jnp.int32(0), graph, params, forcing, gauge,
                          Settings(dt=100, river_dt=100, epsilon=1e-5, limit=500))[:2]
@@ -116,6 +121,43 @@ def test_forward_and_adjoint_step_loops_match_after_adaptive_retries():
     assert float(adjoint.out) > 0.0
     np.testing.assert_allclose(forward.hs, adjoint.hs, rtol=1e-6, atol=1e-9)
     np.testing.assert_allclose(forward.out, adjoint.out, rtol=1e-6, atol=1e-9)
+
+
+def test_adjoint_slope_roughness_gradient_after_retries():
+    length, depth, duration = 50.0, 0.05, 600
+    graph, params, forcing, state = _two_cell_slope(length=length, depth=depth, duration=duration)
+    gauge = jnp.array([], dtype=jnp.int32)
+
+    def run(log_factor, *, adjoint):
+        scaled = params._replace(slope_n=params.slope_n * jnp.exp(log_factor))
+        return advance(state, jnp.int32(0), graph, scaled, forcing, gauge,
+                       Settings(dt=duration, river_dt=duration, epsilon=1e-5, limit=500, adjoint=adjoint))[0]
+
+    def objective(log_factor):
+        result = run(log_factor, adjoint=True)
+        return result.out, result
+
+    (value, reverse), gradient = jax.value_and_grad(objective, has_aux=True)(jnp.float64(0))
+    base = run(0.0, adjoint=False)
+    step = 1e-5
+    minus, plus = (run(x, adjoint=False) for x in (-step, step))
+    for result in (reverse, base, minus, plus):
+        assert not bool(result.step_limit_hit)
+        assert int(result.max_slope_attempts) > 1
+        assert int(result.max_slope_attempts) == int(base.max_slope_attempts)
+        assert int(result.min_step_accepts) == 0
+        assert float(result.max_balance_error) < 1e-10
+    np.testing.assert_allclose(value, base.out, rtol=1e-12)
+    difference = (plus.out - minus.out) / (2 * step)
+    assert float(difference) < 0.0
+    np.testing.assert_allclose(gradient, difference, rtol=1e-6)
+
+    # For a 1 m bed drop, dh/dt = -k h^(5/3). The continuous solution
+    # checks the sensitivity independently of both time-stepping paths.
+    k = np.sqrt(1 / length) / (length * float(params.slope_n[0]))
+    final_depth = (depth**(-2 / 3) + 2 * k * duration / 3)**(-3 / 2)
+    continuous_gradient = -length**2 * k * duration * final_depth**(5 / 3)
+    np.testing.assert_allclose(gradient, continuous_gradient, rtol=1e-3)
 
 
 def test_crest_exchange_autodiff_matches_centered_difference_in_smooth_branch():
