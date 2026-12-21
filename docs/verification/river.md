@@ -1,10 +1,10 @@
 # 河道の流向と乾湿・水面標高の丸め（R02）
 
-[局所比較の準備と起動](../reproduction.md#原版と同じ内部状態から計算する)に従い、`uv run --locked rri-verify local river` を実行します。公式の流域データは不要です。
+[局所比較の準備と起動](../reproduction.md#原版と同じ内部状態から計算する)に従い、`uv run --locked rri-verify local river` を実行します。公式の流域データは不要です。通常の pytest と CI では[同梱した ifx 参照値](../../tests/fixtures/river-reference.json)を用いて、原版を起動せずに全345状態を照合します。[参照値の再生成](../reproduction.md#r02-の参照値を再生成する)を参照してください。
 
 流出口を含む矩形河道3セルに原版と JAX-RRI で同じ条件を与え、時間積分前の流量計算を1回ずつ比較します。[入力と判定の定義](../../rri/verification/local/river.py)
 
-原 RRI モデルプログラムの著作権は土木研究所（ICHARM）にあります。入力の選定には、改変版 JAX-RRI と記録処理を加えた RRI-CUI 1.4.2.7 の比較結果を使いました。[利用条件](../distribution.md)
+原 RRI モデルプログラムの著作権は土木研究所（ICHARM）にあります。入力の選定には、改変版 JAX-RRI と、記録処理を加えた改変版 RRI-CUI 1.4.2.7 の比較結果を使いました。参照値には、記録処理を加えた場合と加えない場合の Intel Fortran の計算結果だけを収めています。参照値は Apache-2.0 の適用対象外です。結果の公表・頒布時は原著作権と改変プログラムによる結果である旨を継承してください。[利用条件](../distribution.md)
 
 ## 試す条件
 
