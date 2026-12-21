@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from rri.solver import cash_karp, river_depth, river_rates
+from rri.solver import cash_karp, river_depth, river_rates, river_storage_area
 
 
 @jax.jit
@@ -14,15 +14,15 @@ def probe(volume, dt, graph, params, epsilon, minimum):
 
     def rhs(state):
         rate, discharge = river_rates(state, params, graph)
-        observations.append(jnp.stack((state, state / graph.river_area, rate, discharge)))
+        observations.append(jnp.stack((state, state / river_storage_area(graph), rate, discharge)))
         return rate, discharge
 
     final, volume_error, average, _ = cash_karp(rhs, volume, dt)
-    depth_error = volume_error / graph.river_area
+    depth_error = volume_error / river_storage_area(graph)
     reported = jax.lax.cond(dt == minimum, lambda _: river_rates(final, params, graph)[1],
                             lambda _: average, operand=None)
     return (jnp.stack(observations), final, volume_error, depth_error, jnp.max(depth_error) / epsilon,
-            reported, final / graph.river_area)
+            reported, final / river_storage_area(graph))
 
 
 @jax.jit
@@ -40,7 +40,7 @@ def check_same_state(gates, reference, graph, params, coords, *, epsilon, minimu
     if not reference:
         raise ValueError("Expected at least one recorded basin trial")
 
-    area = np.asarray(graph.river_area)
+    area = np.asarray(river_storage_area(graph))
     graph, params = jax.device_put((graph, params))
     # Keep each quantity contiguous on the host and share the reference stage
     # arrays between the two comparisons. Only one trial runs on device at a time.

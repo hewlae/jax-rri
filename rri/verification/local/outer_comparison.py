@@ -11,6 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from rri import solver
+from rri.solver import river_storage_area
 from rri.domain import Graph, load_case
 from .hydraulic import bitwise_tree, capture_control, river_trials, trace_trials
 from .coupling_support import differences, read, replace_once
@@ -51,7 +52,7 @@ def record_jax(path, *, forcing_log=None, slope_log=None, trial_log=None, trial_
                           "river_fail, river_attempts, river_minimum, records, *, observe_slope=False, observation_graph=None):\n\n    def rhs_slope")
     source = replace_once(source, "    def finish(_):\n", f"""
     records.update(start_slope=state.hs, start_depth={start_depth},
-                   routed_volume=vr, routed_depth=vr / graph.river_area, discharge=qr)
+                   routed_volume=vr, routed_depth=vr / river_storage_area(graph), discharge=qr)
     def finish(_):
 """)
     namespace = {"__name__": __name__}
@@ -132,18 +133,17 @@ def probe_clamps(volume, dt, graph, params):
         return solver.river_rates(state, params, graph)
 
     updated, error, _, _ = solver.cash_karp(rhs, volume, dt)
-    return jnp.stack((*stages[1:], updated)), jnp.max(error / graph.river_area)
+    return jnp.stack((*stages[1:], updated)), jnp.max(error / river_storage_area(graph))
 
 
 def shared_conversion_solver(source, output):
     """Give the two ratio consumers the exact operands from Fortran, as in U."""
     text = source.read_text()
-    expression = "graph.river_area / graph.area"
-    if text.count(expression) != 2:
-        raise ValueError("Expected the two river area ratio consumers used by the shared-geometry diagnostic")
+    text = replace_once(text, "(depth * graph.area) * river_area_ratio(graph)", "(depth * graph.area) * graph.area_ratio")
+    text = replace_once(text, "river_area_ratio(graph),", "graph.area_ratio,")
     path = output / "shared-conversion-solver.py"
     with path.open("x") as stream:
-        stream.write(text.replace(expression, "graph.area_ratio"))
+        stream.write(text)
     return path, SimpleNamespace(**run_path(str(path)))
 
 
@@ -306,10 +306,10 @@ def compare_depth(root, shared_conversion):
         destination = output / name
         destination.mkdir(exist_ok=True)
         np.savez_compressed(destination / "comparison-arrays.npz", coordinates=r, slope_coordinates=s, area=area,
-                            area_ratio=ratio, jax_storage_area=graph.river_area, **arrays)
+                            area_ratio=ratio, jax_storage_area=river_storage_area(graph), **arrays)
         all_trials[name] = {
             "fortran_observation_effect_bitwise_equal": eq,
-            "storage_area_m2": differences(graph.river_area, area * ratio, r),
+            "storage_area_m2": differences(river_storage_area(graph), area * ratio, r),
             "hotspot_1based": r[hot].tolist(), "steps": reports,
         }
     return {"failures": failures, "fixtures": all_trials}
@@ -322,15 +322,15 @@ def probe(volume, dt, graph, params, epsilon, minimum):
 
     def rhs(state):
         rate, discharge = solver.river_rates(state, params, graph)
-        observations.append(jnp.stack((state, state / graph.river_area, rate, discharge)))
+        observations.append(jnp.stack((state, state / river_storage_area(graph), rate, discharge)))
         return rate, discharge
 
     final, volume_error, average, _ = solver.cash_karp(rhs, volume, dt)
-    depth_error = volume_error / graph.river_area
+    depth_error = volume_error / river_storage_area(graph)
     reported = jax.lax.cond(dt == minimum, lambda _: solver.river_rates(final, params, graph)[1],
                             lambda _: average, operand=None)
     return (jnp.stack(observations), final, volume_error, depth_error, jnp.max(depth_error) / epsilon,
-            reported, final / graph.river_area)
+            reported, final / river_storage_area(graph))
 
 
 def outer_controls(rows):
@@ -377,7 +377,7 @@ def check_g(root, gates):
     storage_area = area * ratio
     gates.observations["G_geometry"] = {
         "cell_area_difference_m2": float(graph.area - area),
-        "storage_area_difference_m2": (graph.river_area - storage_area).tolist(),
+        "storage_area_difference_m2": (river_storage_area(graph) - storage_area).tolist(),
     }
     gates.compare("G_entry_depth", base.hr, reference["start_depth"], "depth", coords=r)
     gates.compare("G_entry_volume", phases["start_volume"], reference["start_volume"], "volume", coords=r, area=storage_area)

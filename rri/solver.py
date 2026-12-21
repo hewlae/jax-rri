@@ -8,6 +8,8 @@ import jax
 from jax import lax
 import jax.numpy as jnp
 
+from rri.domain import CuiGraph
+
 # Cash–Karp embedded Runge–Kutta pair.
 STAGES = (
     (1 / 5,),
@@ -114,14 +116,28 @@ def slope_rates(surface, params, graph, *, return_flow=False):
     return incident_sum(flow, edges, surface.size)
 
 
+def river_area_ratio(graph):
+    """Return the fraction of the grid cell occupied by the channel."""
+    if isinstance(graph, CuiGraph):
+        return graph.river_area * (1.0 / graph.area)
+    return graph.river_area / graph.area
+
+
+def river_storage_area(graph):
+    """Return the effective storage area used for depth and error scaling."""
+    if isinstance(graph, CuiGraph):
+        return graph.area * river_area_ratio(graph)
+    return graph.river_area
+
+
 def river_volume(depth, graph):
     """Convert river depth (m) to volume (m³) in the CUI multiplication order."""
-    return (depth * graph.area) * (graph.river_area / graph.area)
+    return (depth * graph.area) * river_area_ratio(graph)
 
 
 def river_depth(volume, graph):
     """Convert river volume (m³) to water depth (m)."""
-    return volume / graph.river_area
+    return volume / river_storage_area(graph)
 
 
 def river_rates(volume, params, graph):
@@ -316,7 +332,7 @@ def advance_step(state, step, graph, params, forcing, gauge_river, settings, *, 
         def rhs_river(_):
             return partial(river_rates, params=params, graph=graph), 0.0
         routing = integrate(
-            vr, qr, rhs_river, graph.river_area, t0,
+            vr, qr, rhs_river, river_storage_area(graph), t0,
             min(settings.river_dt * settings.step_scale, settings.dt), 0.1, settings,
             river=True, trace_reach=trace_reach, return_accuracy=flux_control,
         )
@@ -366,7 +382,7 @@ def finish_step(state, t0, graph, params, forcing, gauge_river, settings, vr, qr
     if hr.size:
         transfer, blocked = crest_exchange(
             hs[graph.river_cell], hr, graph.bank_depth, graph.levee,
-            graph.river_area / graph.area, 2 * settings.dt * graph.reach_length / graph.area, with_blocked=True,
+            river_area_ratio(graph), 2 * settings.dt * graph.reach_length / graph.area, with_blocked=True,
         )
         hs = hs.at[graph.river_cell].add(-transfer)
         updated_volume = river_volume(hr, graph) + transfer * graph.area

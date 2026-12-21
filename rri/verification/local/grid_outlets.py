@@ -99,6 +99,7 @@ def record_jax():
     start_depth = "state.hr" if depth_state else "state.vr / graph.river_area"
     exchange_anchor = "    if hr.size:\n        transfer, blocked" if depth_state else "    if vr.size:\n        transfer"
     exchange_depth = "hr" if depth_state else "vr / graph.river_area"
+    routed_depth = "river_depth(vr, graph)" if depth_state else exchange_depth
     probes = (
         (exchange_anchor + " = crest_exchange(", "    records['routed_slope'] = hs\n"),
         ("    capacity = params.ksv",
@@ -121,7 +122,7 @@ def record_jax():
                           "river_fail, river_attempts, river_minimum, records, *, observe_slope=False, observation_graph=None):\n\n    def rhs_slope")
     source = replace_once(source, "    def finish(_):\n", f"""
     records.update(start_slope=state.hs, start_depth={start_depth},
-                   routed_volume=vr, routed_depth=vr / graph.river_area, discharge=qr)
+                   routed_volume=vr, routed_depth={routed_depth}, discharge=qr)
     def finish(_):
 """)
     namespace = {"__name__": __name__}
