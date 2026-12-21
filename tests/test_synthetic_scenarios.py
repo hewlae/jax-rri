@@ -18,7 +18,7 @@ from rri.execution import check_state, solve_small
 from rri.runtime import configure_jax
 from rri.solver import (
     STORAGE_FIELDS, Settings, crest_exchange, initial_state, integrate, river_depth, river_rates,
-    river_volume, slope_rates, snapshot_step,
+    river_area_ratio, river_storage_area, river_volume, slope_rates, snapshot_step,
 )
 from rri.verification import __main__ as verify_cli
 from rri.verification.assessment import compare_saved
@@ -198,7 +198,7 @@ def test_first_levee_step_contains_blocked_and_overflowing_reaches(tmp_path):
     volume = river_volume(depths.river, graph)
     routed, *_ = integrate(
         volume, jnp.zeros_like(volume), lambda _: (partial(river_rates, params=params, graph=graph), 0.0),
-        graph.river_area, 0.0, case.river_dt, 0.1, settings, river=True,
+        river_storage_area(graph), 0.0, case.river_dt, 0.1, settings, river=True,
     )
     first_rain = jnp.asarray(case.forcing.rain[1])
     surface, *_ = integrate(
@@ -207,7 +207,7 @@ def test_first_levee_step_contains_blocked_and_overflowing_reaches(tmp_path):
     )
     transfer, blocked = crest_exchange(
         surface[graph.river_cell], river_depth(routed, graph), graph.bank_depth, graph.levee,
-        graph.river_area / graph.area, 2 * case.dt * graph.reach_length / graph.area, with_blocked=True,
+        river_area_ratio(graph), 2 * case.dt * graph.reach_length / graph.area, with_blocked=True,
     )
     interior = ~graph.river_outlet
     assert np.any(blocked & interior)

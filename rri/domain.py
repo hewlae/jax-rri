@@ -24,6 +24,8 @@ class Edges(NamedTuple):
 
 
 class Graph(NamedTuple):
+    """Directly constructed graphs supply an effective storage area in river_area."""
+
     elevation: np.ndarray
     slope_outlet: np.ndarray
     slope: Edges
@@ -36,6 +38,12 @@ class Graph(NamedTuple):
     river_area: np.ndarray
     area: float
     river_routing_outlet: np.ndarray | None = None
+
+
+class CuiGraph(Graph):
+    """Loaded graph whose river_area is the raw width × reach length."""
+
+    __slots__ = ()
 
 
 class Parameters(NamedTuple):
@@ -79,13 +87,15 @@ class Case:
 
 
 def hubeny(x1, y1, x2, y2):
-    x1, y1, x2, y2 = np.array([x1, y1, x2, y2]) * 3.1415926535897 / 180
-    midpoint = (y1 + y2) / 2
+    radians = 3.1415926535897 / 180
+    lat1, lat2 = y1 * radians, y2 * radians
+    midpoint = (lat1 + lat2) * 0.5
     a, b = 6378137.0, 6356752.314
     eccentricity_squared = (a * a - b * b) / (a * a)
     w = np.sqrt(1 - eccentricity_squared * np.sin(midpoint) ** 2)
-    return np.hypot((x1 - x2) * a / w * np.cos(midpoint),
-                    (y1 - y2) * a * (1 - eccentricity_squared) / w ** 3)
+    east = (x1 - x2) * (a * radians) * np.cos(midpoint) / w
+    north = (lat1 - lat2) * (a * (1 - eccentricity_squared)) / (w * w * w)
+    return np.sqrt(east * east + north * north)
 
 
 def grid_spacing(header, utm):
@@ -98,6 +108,12 @@ def grid_spacing(header, utm):
     dx = (hubeny(x, y, east, y) + hubeny(x, north, east, north)) / (2 * nx)
     dy = (hubeny(x, y, x, north) + hubeny(east, y, east, north)) / (2 * ny)
     return dx, dy
+
+
+def river_dimensions(control, accumulation, area):
+    """Compute width and bank depth from contributing area in square kilometres."""
+    catchment = accumulation * (area * 1e-6)
+    return control.scalar(39) * catchment ** control.scalar(40), control.scalar(41) * catchment ** control.scalar(42)
 
 
 def checked_grid(control, line, header):
@@ -164,8 +180,9 @@ def load_case(root, *, input_file=None, allow_external=False, input_files=None):
 
     offsets = np.asarray([D8[d] for d in directions])
     downstream = neighbor(*offsets.T)
-    d8_distance = np.hypot(dx * offsets[:, 1], dy * offsets[:, 0])
-    d8_distance = np.where(d8_distance > 0, d8_distance, dx)
+    diag = np.sqrt(dx * dx + dy * dy)
+    dr, dc = offsets.T
+    d8_distance = np.where(dr != 0, np.where(dc != 0, diag, dy), dx)
     threshold = control.scalar(38)
     river_cell = indices[(threshold > 0) & (accumulation[active] > threshold)]
     # The CUI stores river routing flags before promoting broken D8 outlets.
@@ -181,9 +198,7 @@ def load_case(root, *, input_file=None, allow_external=False, input_files=None):
     river_target = river_index[np.where(target_cells < 0, river_source_cells, target_cells)]
     if np.any(river_target < 0):
         raise ValueError("River reach drains into an active cell without a river")
-    contributing_area = accumulation[active][river_cell] * area * 1e-6
-    width = control.scalar(39) * contributing_area ** control.scalar(40)
-    bank_depth = control.scalar(41) * contributing_area ** control.scalar(42)
+    width, bank_depth = river_dimensions(control, accumulation[active][river_cell], area)
     levee = np.where(accumulation[active][river_cell] > control.scalar(44), control.scalar(43), 0)
     length = np.full(len(river_cell), np.sqrt(area))
     if np.any(width <= 0) or np.any(bank_depth <= 0) or np.any(levee < 0):
@@ -193,7 +208,6 @@ def load_case(root, *, input_file=None, allow_external=False, input_files=None):
                   width[river_source], ~diffusion[river_source_cells])
 
     eight = bool(control.scalar(9))
-    diag = np.hypot(dx, dy)
     specs = [(0, 1, dx, dy / (1 + eight)), (1, 0, dy, dx / (1 + eight))]
     if eight:
         specs.extend([(1, 1, diag, diag / 4), (1, -1, diag, diag / 4)])
@@ -207,7 +221,7 @@ def load_case(root, *, input_file=None, allow_external=False, input_files=None):
     edge_groups.append(Edges(indices[use], downstream[use], d8_distance[use],
                              area / d8_distance[use], np.ones(use.sum(), dtype=bool)))
     slope = Edges(*(np.concatenate(group) for group in zip(*edge_groups, strict=True)))
-    graph = Graph(elevation[active], outlet, slope, river_cell, river_outlet, river,
+    graph = CuiGraph(elevation[active], outlet, slope, river_cell, river_outlet, river,
                   bank_depth, levee, length, river_area, area, river_routing_outlet)
     params = Parameters(*(np.full(len(river_cell), control.scalar(18)) if field == "river_n"
                           else values[field] for field in Parameters._fields))

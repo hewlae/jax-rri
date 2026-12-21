@@ -23,7 +23,7 @@ from .recording import simulate_case
 from ..runtime import DEPENDENCY_FILES, PROJECT, package_files, runtime_metadata
 from ..solver import RIVER_ACCURACY_FIELDS, STORAGE_FIELDS, Observation, Settings
 from ..solver import crest_exchange, incident_sum, initial_state, integrate, river_rates
-from ..solver import snapshot_step, trajectory
+from ..solver import river_storage_area, snapshot_step, trajectory
 
 
 
@@ -250,7 +250,7 @@ def compare_saved(data, jax_run, fortran, *, check=False):
 
 def verify_reach_accounting(case):
     graph = case.graph
-    initial = jnp.asarray(graph.river_area * np.where(graph.river_outlet, 0.0, 0.15))
+    initial = jnp.asarray(river_storage_area(graph) * np.where(graph.river_outlet, 0.0, 0.15))
     start = jnp.float64(0.0)
     interval = 60
 
@@ -261,7 +261,7 @@ def verify_reach_accounting(case):
     for average in ("legacy", "runge-kutta"):
         settings = Settings(interval, 5, epsilon=1e-5, absolute_error=True, river_average=average)
         volume, flux, exhausted, _, _ = integrate(
-            initial, jnp.zeros_like(initial), rhs, graph.river_area, start, 5.0, 0.1, settings, river=True,
+            initial, jnp.zeros_like(initial), rhs, river_storage_area(graph), start, 5.0, 0.1, settings, river=True,
         )
         reconstructed = initial + incident_sum(flux[graph.river.source], graph.river, initial.size)
         error = float(jnp.max(jnp.abs(volume - reconstructed)))

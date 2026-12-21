@@ -217,7 +217,7 @@ def compare_coupled(root, gates, meta):
     gates.observations["coupled_fortran_branches"] = native_checks
     gates.observations["coupled_geometry_differences"] = {
         "cell_area_m2": float(graph.area - area),
-        "river_storage_area_m2": (graph.river_area - area * ratio).tolist(),
+        "river_storage_area_m2": (solver.river_storage_area(graph) - area * ratio).tolist(),
         "width_m": (graph.river.width - geometry[4][graph.river.source]).tolist(),
     }
     forcing, slope_log = [], []
@@ -297,7 +297,7 @@ def compare_coupled(root, gates, meta):
             gates.require(f"{label}_carried_depth_uses_normal_conversion", bitwise_tree(fields["start_volume"], carried))
         carried = volume_from_depth(ordinary[0].hr, graph)
         flags = classify(fields["routed_slope"][graph.river_cell], fields["routed_depth"], graph.bank_depth, graph.levee,
-                         graph.river_area / graph.area, 2 * settings.dt * graph.reach_length / graph.area)
+                         solver.river_area_ratio(graph), 2 * settings.dt * graph.reach_length / graph.area)
         j_flags = np.column_stack(list(map(np.asarray, flags[1:])))
         gates.equal(f"{label}_exchange_branches", j_flags, branches[i])
         gates.equal(f"{label}_exchange_direction", np.sign(transfer), np.sign(ref["transfer"]), coords=r)

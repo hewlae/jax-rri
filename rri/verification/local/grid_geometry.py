@@ -126,8 +126,8 @@ def compare_trial(work, inputs):
     if any(sha256_file(work / name) != expected for name, expected in inputs.items()):
         raise ValueError(f"Input changed in {work}")
     probe = work / "grid-output.bin"
-    from rri.domain import grid_spacing, hubeny, load_case
-    from rri.solver import initial_state, river_volume
+    from rri.domain import grid_spacing, hubeny, load_case, river_dimensions
+    from rri.solver import initial_state, river_area_ratio, river_volume
 
     case = load_case(work)
     graph = case.graph
@@ -170,7 +170,9 @@ def compare_trial(work, inputs):
         "two_outlet_promotions_exercised": len(promoted) == 2,
     }
 
-    width = control.scalar(39) * (river_acc * graph.area * 1e-6) ** control.scalar(40)
+    # Only routed sources retain their widths in the graph. Recompute outlets.
+    width, _ = river_dimensions(control, river_acc, graph.area)
+    width[graph.river.source] = graph.river.width
     computed = {
         "geometry": np.array([dx, dy, graph.area, np.sqrt(graph.area)]),
         "hs": case.initial.slope, "hr": case.initial.river, "ff": case.initial.infiltration,
@@ -178,7 +180,7 @@ def compare_trial(work, inputs):
             graph.area * case.initial.slope.sum(), np.sum(river_volume(state.hr, graph)),
             graph.area * case.initial.infiltration.sum(), 0.0]),
         "width": width, "bank_depth": graph.bank_depth, "levee": graph.levee,
-        "length": graph.reach_length, "ratio": graph.river_area / graph.area,
+        "length": graph.reach_length, "ratio": river_area_ratio(graph),
         "bed": graph.elevation[graph.river_cell] - graph.bank_depth,
         "distance": np.zeros(len(river_cells)),
     }
@@ -195,7 +197,7 @@ def compare_trial(work, inputs):
         probes["sides"] = np.array([hubeny_fortran_order(*points) for points in sides])
     geom_controls = {}
     for variant, catchment in {
-        "shared_dx_dy_production_grouping": river_acc * farea * 1e-6,
+        "shared_dx_dy_production_grouping": river_acc * (farea * 1e-6),
         "shared_dx_dy_fortran_grouping": river_acc * fdx * fdy * 1e-6,
     }.items():
         geom_controls[variant] = {

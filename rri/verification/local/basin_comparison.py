@@ -8,8 +8,8 @@ import jax.numpy as jnp
 import numpy as np
 
 from rri import solver
-from rri.domain import load_case
-from rri.solver import integrate, river_rates
+from rri.domain import Graph, load_case
+from rri.solver import integrate, river_rates, river_storage_area
 
 from .basin_replay import check_same_state, probe
 from .coupling_support import differences, read
@@ -64,7 +64,7 @@ def adaptive(volume, time, graph, params, settings, hot):
     def rhs(_):
         return partial(river_rates, params=params, graph=graph), 0.0
 
-    return integrate(volume, jnp.zeros_like(volume), rhs, graph.river_area, time, float(settings.river_dt), 0.1,
+    return integrate(volume, jnp.zeros_like(volume), rhs, river_storage_area(graph), time, float(settings.river_dt), 0.1,
                      settings, river=True, trace_reach=hot)
 
 
@@ -78,7 +78,7 @@ def a_capture(volume, t0, graph, params, settings, hot):
     def recorded(x, time, g, p, settings, hot):
         def rhs(_):
             return partial(solver.river_rates, params=p, graph=g), 0.0
-        return namespace["integrate"](x, jnp.zeros_like(x), rhs, g.river_area, time,
+        return namespace["integrate"](x, jnp.zeros_like(x), rhs, river_storage_area(g), time,
                                       float(settings.river_dt), 0.1, settings, river=True, trace_reach=hot)
 
     result = recorded(volume, t0, graph, params, settings, hot)
@@ -143,9 +143,11 @@ def check_a(root, meta, gates):
                 (native["epsilon"], native["safety"], native["exponent"], native["nominal_minimum"]))
     elevation = graph.elevation.copy()
     elevation[graph.river_cell] = native["bed"]
-    shared = graph._replace(elevation=elevation, bank_depth=np.zeros(n), river_area=native["storage_area"],
-                            river=edges._replace(distance=native["distance"][edges.source],
-                                                 width=native["width"][edges.source]))
+    # Shared geometry already contains effective storage areas.
+    shared = Graph(*graph)._replace(
+        elevation=elevation, bank_depth=np.zeros(n), river_area=native["storage_area"],
+        river=edges._replace(distance=native["distance"][edges.source], width=native["width"][edges.source]),
+    )
     params = case.params._replace(river_n=np.full(n, native["roughness"]))
     with np.load(root / "shared-state.npz", allow_pickle=False) as data:
         volume = data["state_vr"]
@@ -173,7 +175,7 @@ def check_a(root, meta, gates):
         gates.equal(f"{label}_saved_proposal", ref["volume"], end_v, coords=coords)
         for variant, g, p, mandatory in (("shared", shared, params, True), ("native", graph, case.params, False)):
             values = probe(volume, float(dt), g, p, settings.epsilon, .1)
-            a_fixed(gates, f"{label}_{variant}", values, ref, coords, g.river_area, mandatory=mandatory)
+            a_fixed(gates, f"{label}_{variant}", values, ref, coords, river_storage_area(g), mandatory=mandatory)
 
     ref = read_attempts(root / "adaptive/river-attempts.bin", n)
     time, (end_v, end_h, end_q) = end("adaptive")
@@ -209,7 +211,7 @@ def check_a(root, meta, gates):
     gates.observations["A_adaptive_native"] = {
         "attempts": int(count), "completed": not bool(incomplete),
         "terminal_volume": differences(native_v, end_v, coords),
-        "terminal_depth": differences(np.asarray(native_v) / graph.river_area, end_h, coords),
+        "terminal_depth": differences(np.asarray(native_v) / river_storage_area(graph), end_h, coords),
         "mean_flow": differences(np.asarray(native_int) / case.dt, end_q, coords),
         "hotspot_mean_flow": [float(native_int[hot] / case.dt), float(end_q[hot])],
     }
