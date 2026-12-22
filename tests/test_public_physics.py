@@ -69,6 +69,44 @@ def test_rectangular_manning_flow_and_roughness_gradient():
         np.testing.assert_allclose(jax.grad(flow)(n), -expected / n, rtol=1e-12)
 
 
+def test_river_junction_accumulates_in_edge_order_on_cpu():
+    # Edges 0 -> 2, 1 -> 2, 2 -> 3 have identical hydraulic factors.
+    # The second tributary has a different roughness, so rounding depends
+    # on when the matching inflow and outflow cancel.
+    edges = Edges(np.array([0, 1, 2]), np.array([2, 2, 3]),
+                  np.ones(3), np.full(3, 4.0), np.ones(3, dtype=bool))
+    graph = Graph(
+        elevation=np.array([2.0, 2.0, 1.0, 0.0]), slope_outlet=np.zeros(4, dtype=bool), slope=_empty_edges(),
+        river_cell=np.arange(4), river_outlet=np.zeros(4, dtype=bool), river=edges,
+        bank_depth=np.ones(4), levee=np.zeros(4), reach_length=np.ones(4), river_area=np.full(4, 8.0), area=10.0,
+    )
+    params = Parameters(*(np.zeros(4) for _ in Parameters._fields))
+    roughness = np.array([0.03125, 0.03, 0.03125, 0.03125])
+    params = params._replace(river_n=roughness)
+    volume = np.full(4, 16.0)
+
+    def rates_and_tangent(volume, params, graph):
+        def rates(n):
+            return river_rates(volume, params._replace(river_n=n), graph)
+
+        return jax.jvp(rates, (params.river_n,), (params.river_n,))
+
+    with jax.default_device(jax.devices("cpu")[0]):
+        rates, flow = jax.jit(river_rates)(volume, params, graph)
+        (jvp_rates, jvp_flow), (rate_tangent, flow_tangent) = jax.jit(rates_and_tangent)(volume, params, graph)
+
+    expected_flow = 8.0 / roughness
+    expected_flow[3] = 0.0
+    np.testing.assert_allclose(flow, expected_flow, rtol=1e-12, atol=0)
+    np.testing.assert_array_equal(rates, [-flow[0], -flow[1], (flow[0] + flow[1]) - flow[2], flow[2]])
+    np.testing.assert_array_equal(jvp_rates, rates)
+    np.testing.assert_array_equal(jvp_flow, flow)
+    np.testing.assert_allclose(flow_tangent, -expected_flow, rtol=1e-12)
+    np.testing.assert_allclose(
+        rate_tangent, [expected_flow[0], expected_flow[1], -expected_flow[1], -expected_flow[2]], rtol=1e-12
+    )
+
+
 def test_crest_exchange_sign_and_zero_surface_difference():
     # With a zero crest and equal water surfaces there is no hydraulic head.
     args = tuple(map(jnp.asarray, (0.25, 0.5, 0.25, 0.0, 0.5, 1.0)))

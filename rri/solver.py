@@ -164,7 +164,12 @@ def river_rates(volume, params, graph):
     flow = jnp.where(forwards, flow, -flow)
     # A promoted kinematic outlet can report flow to itself, with no net transfer.
     net_flow = jnp.where(source == target, 0.0, flow)
-    return incident_sum(net_flow, edges, volume.size), jnp.zeros_like(volume).at[source].set(flow)
+    # Lay out each edge's outflow and inflow together, following the CUI
+    # edge traversal. Scatter addition order can depend on the JAX backend.
+    cells = jnp.stack((source, target), axis=1).reshape(-1)
+    transfers = jnp.stack((-net_flow, net_flow), axis=1).reshape(-1)
+    rates = jnp.zeros(volume.size, dtype=net_flow.dtype).at[cells].add(transfers)
+    return rates, jnp.zeros_like(volume).at[source].set(flow)
 
 
 def crest_exchange(hs, stage, bank, crest, ratio, scale, *, with_blocked=False):
