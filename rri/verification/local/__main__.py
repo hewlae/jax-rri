@@ -38,7 +38,7 @@ def main(name, directory):
     root = Path(directory).resolve(strict=True)
     if root.parent != data / "verification" or not root.name.startswith(f"local-{name}-"):
         raise ValueError("Expected a fresh verification directory under RRI_DATA_ROOT")
-    module = probe(name)
+    module = None if name == "sensitivity" else probe(name)
     source = verified_source(data)
     os.environ["OMP_NUM_THREADS"] = "1"
     build = {
@@ -46,10 +46,17 @@ def main(name, directory):
         "flags": COMPILER_FLAGS["ifx"], "omp_threads": 1,
         "image": os.environ["RRI_IMAGE_ID"], "source_sha256": SOURCE_SHA256,
     }
-    compiled = build_objects(data, source, build)
-    module.run_ifx(root, compiled)
+    if name == "sensitivity":
+        from .sensitivity_ifx import run_builds
+
+        builds = run_builds(root, data, source, build, build_objects)
+        metadata = {"source_sha256": SOURCE_SHA256, "builds": builds}
+    else:
+        compiled = build_objects(data, source, build)
+        module.run_ifx(root, compiled)
+        metadata = {**build, "objects_sha256": fingerprint(inventory(compiled))}
     write_json(root / "reference.json", {
-        **build, "objects_sha256": fingerprint(inventory(compiled)),
+        **metadata,
         "files": {k: v for k, v in inventory(root).items() if k not in ("comparison.json", "ifx.log")},
     })
 

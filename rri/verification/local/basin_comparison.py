@@ -47,6 +47,8 @@ def read_attempts(path, count):
             volume, volume_error, depth_error = read(f, 3 * count).reshape(3, count)
             ratio, = read(f, 1)
             rejected, = read(f, 1, "<i4")
+            if rejected not in (0, 1):
+                raise ValueError(f"Invalid branch flag: {path}")
             next_dt, next_time = read(f, 2)
             integration = read(f, count)
             attempts.append({
@@ -115,6 +117,21 @@ def a_fixed(gates, label, values, ref, coords, area, *, mandatory):
                                                                         ref["stage"][0, 3, mask], coords[mask])
 
 
+def shared_geometry(case, native):
+    graph = case.graph
+    edges = graph.river
+    n = len(graph.river_cell)
+    elevation = graph.elevation.copy()
+    elevation[graph.river_cell] = native["bed"]
+    # Shared geometry already contains effective storage areas.
+    shared = Graph(*graph)._replace(
+        elevation=elevation, bank_depth=np.zeros(n), river_area=native["storage_area"],
+        river=edges._replace(distance=native["distance"][edges.source], width=native["width"][edges.source]),
+    )
+    params = case.params._replace(river_n=np.full(n, native["roughness"]))
+    return shared, params
+
+
 def check_a(root, meta, gates):
     case = load_case(root / "adaptive")
     raw = root / "fixed-1/river-geometry.bin"
@@ -141,14 +158,7 @@ def check_a(root, meta, gates):
     settings = solver.Settings(case.dt, case.river_dt)
     gates.equal("A_control_constants", (settings.epsilon, .9, -.25, .1),
                 (native["epsilon"], native["safety"], native["exponent"], native["nominal_minimum"]))
-    elevation = graph.elevation.copy()
-    elevation[graph.river_cell] = native["bed"]
-    # Shared geometry already contains effective storage areas.
-    shared = Graph(*graph)._replace(
-        elevation=elevation, bank_depth=np.zeros(n), river_area=native["storage_area"],
-        river=edges._replace(distance=native["distance"][edges.source], width=native["width"][edges.source]),
-    )
-    params = case.params._replace(river_n=np.full(n, native["roughness"]))
+    shared, params = shared_geometry(case, native)
     with np.load(root / "shared-state.npz", allow_pickle=False) as data:
         volume = data["state_vr"]
     t0, t1 = map(float, meta["interval_s"])

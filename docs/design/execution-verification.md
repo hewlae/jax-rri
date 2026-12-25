@@ -8,11 +8,13 @@
 
 ## 検証・追試
 
-`rri-verify` と `python -m rri.verification` は `prepare`、`fortran`、`jax`、`compare`、`check`、`sweep`、`local`、`calibrate`、`replay` を提供する検証入口である。ケース入力、原版、Fortran基準結果や保存済み参照は外部の `RRI_DATA_ROOT` に置く。`./scripts/ifx` はIntel環境を用意するDocker helperとして継続する。
+`rri-verify` と `python -m rri.verification` は `prepare`、`fortran`、`jax`、`compare`、`check`、`sweep`、`local`、`sensitivity`、`calibrate`、`replay` を提供する検証入口である。ケース入力、原版、Fortran基準結果や保存済み参照は外部の `RRI_DATA_ROOT` に置く。`./scripts/ifx` はIntel環境を用意するDocker helperとして継続する。
 
 検証用JAX実行では、比較・再開と実行追跡に必要なNPZ系列、snapshot、checkpoint、入力と環境のmetadata、実行ソースを保持する。これらは通常のRRI出力ではなく、検証runの成果物である。
 
 第三者は公式配布物と必要なケースデータを各自の外部データルートに置き、新しいJAX計算とFortran比較を行える。`local` は実行先に生成した原版の複製に記録処理を追加し、局所比較の参照値を新しく生成する。[再現性の設計方針](reproducibility.md)を参照。
+
+`sensitivity` は完了した `local basin` の記録を使う独立した L2 診断である。原版同士のコンパイラ条件比較と ±1 ULP の感度を記録する。診断の完了状態は既存の17項目の合否を変更しない。[感度診断](../verification/sensitivity.md)
 
 `calibrate` / `replay` は合成観測を用いる固定された検証実験であり、汎用的な研究APIではない。研究者が任意の推定問題を組むAPIは後続リリースで扱う。[研究APIの設計方針](research-api-direction.md)
 
