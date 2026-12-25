@@ -45,7 +45,9 @@ uv run python scripts/visualize_hs.py /path/to/my-case /path/to/my-case/out \
 
 ## 検証・追試
 
-[計算範囲・検証目的と版別の結果](docs/verification/README.md)では、原版と一致を確認した処理と、Solo 川の河道流量などで残る差をまとめています。対応機能や入力条件は[モデル仕様](docs/model.md)を参照してください。
+**原版との一致を確認した範囲は、計算条件と出力量によって異なります。** `54e1b9b` では公式 `rectangle` と合成流域108件が全判定に合格しました。ソロ川の360時間計算では、両格子で内部河道水深が基準内に収まり、内部河道流量は基準を超えました。`solo30s` では最大浸水深の最大絶対差と地点の流量・水深の RMSE も基準を超えました。
+
+[原版の再現性について確認できたこと](docs/verification/README.md#原版の再現性について確認できたこと)に局所試験と流域計算の関係を、[版別の実行結果](docs/verification/README.md#版別の実行結果)に各指標の値と限界を示します。対応機能や入力条件は[モデル仕様](docs/model.md)を参照してください。
 
 [河道](docs/verification/river.md)、[斜面流・浸透](docs/verification/surface.md)、[適応刻み](docs/verification/rk.md)の局所比較は、同梱の Fortran 参照値を使って原版や Docker なしで試せます。参照値には記録処理を加えた改変版 RRI-CUI 1.4.2.7 の計算結果が含まれます。
 
