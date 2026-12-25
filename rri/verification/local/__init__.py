@@ -6,7 +6,8 @@ import subprocess
 
 from ...casefiles import ATTRIBUTION, fingerprint, inventory, sha256_file, write_json
 from ...paths import upstream_root, verification_dir
-from ..reference import VERSION, utc_now
+from ..reference.build import VERSION
+from ..reference.execution import utc_now
 
 
 # Probe coordinates refer to this exact CUI distribution, including its Makefile.

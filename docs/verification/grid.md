@@ -16,7 +16,7 @@
 
 ## 河道幾何の回帰試験
 
-`uv run --locked pytest -q tests/test_local_river_geometry.py` で実行できます。自作の2行4列の格子を通常の入力形式で読み込みます。原版や公式入力は不要です。上記の `local grid` とは入力と判定基準が異なります。
+`uv run --locked pytest -q tests/physics/test_local_river_geometry.py` で実行できます。自作の2行4列の格子を通常の入力形式で読み込みます。原版や公式入力は不要です。上記の `local grid` とは入力と判定基準が異なります。
 
 - **低緯度と中緯度**。河道の接続先は完全一致を求めます。格子幅、セル面積、流下する4辺の川幅と距離、5河道セルの河岸高・河床高・面積比を原版の初期化時の値と照合します。体積は原版の面積と面積比から再構成します。数学関数や積の丸めで末尾の数ビットがずれる余地を取り、これらの正の倍精度値の差を4 ULP（表現可能な数で4段階）以内とします。この幅は短い幾何計算にだけ適用します。
 - **平面直角座標**。一辺10 mの格子、幅2 m、区間長10 m、水深3 mなら貯留量は60 m³です。斜めの辺の距離は10√2 mですが、貯留に使う区間長は変わりません。
@@ -36,7 +36,7 @@ from struct import pack
 from tempfile import mkdtemp
 
 import numpy as np
-from tests.test_local_river_geometry import EQUATORIAL_GRID, MIDLATITUDE_GRID, _load_grid_case
+from tests.physics.test_local_river_geometry import EQUATORIAL_GRID, MIDLATITUDE_GRID, _load_grid_case
 
 root = Path(mkdtemp(dir=os.environ["RRI_DATA_ROOT"], prefix="geometry-"))
 print(root)

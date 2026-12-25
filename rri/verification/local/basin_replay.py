@@ -7,22 +7,49 @@ import numpy as np
 from rri.solver import cash_karp, river_depth, river_rates, river_storage_area
 
 
-@jax.jit
-def probe(volume, dt, graph, params, epsilon, minimum):
-    """Record the production Cash–Karp calculations via their RHS, including each stage's input."""
+def _trial(volume, dt, graph, params, epsilon, minimum, *, record):
     observations = []
 
     def rhs(state):
         rate, discharge = river_rates(state, params, graph)
-        observations.append(jnp.stack((state, state / river_storage_area(graph), rate, discharge)))
+        if record:
+            observations.append(jnp.stack((state, state / river_storage_area(graph), rate, discharge)))
         return rate, discharge
 
     final, volume_error, average, _ = cash_karp(rhs, volume, dt)
     depth_error = volume_error / river_storage_area(graph)
     reported = jax.lax.cond(dt == minimum, lambda _: river_rates(final, params, graph)[1],
                             lambda _: average, operand=None)
-    return (jnp.stack(observations), final, volume_error, depth_error, jnp.max(depth_error) / epsilon,
-            reported, final / river_storage_area(graph))
+    outputs = (final, volume_error, depth_error, jnp.max(depth_error) / epsilon,
+               reported, final / river_storage_area(graph))
+    return (jnp.stack(observations), *outputs) if record else outputs
+
+
+@jax.jit
+def _ordinary(volume, dt, graph, params, epsilon, minimum):
+    return _trial(volume, dt, graph, params, epsilon, minimum, record=False)
+
+
+@jax.jit
+def probe(volume, dt, graph, params, epsilon, minimum):
+    """Record the six production RHS evaluations in a separate compilation."""
+    return _trial(volume, dt, graph, params, epsilon, minimum, record=True)
+
+
+def checked_probe(gates, label, volume, dt, graph, params, epsilon, minimum):
+    """Reject attribution if exposing stages changes any common trial output."""
+    args = (volume, dt, graph, params, epsilon, minimum)
+    ordinary, recorded = jax.device_get((_ordinary(*args), probe(*args)))
+    names = ("volume", "volume_error", "depth_error", "ratio", "reported_flow", "depth")
+    failed = []
+    for name, normal, observed in zip(names, ordinary, recorded[1:], strict=True):
+        if (normal.shape != observed.shape or normal.dtype != observed.dtype
+                or not np.isfinite(normal).all() or normal.tobytes() != observed.tobytes()):
+            failed.append(name)
+    gates.require(label, not failed)
+    if failed:
+        gates.observations[label] = {"status": "inconclusive", "affected_outputs": failed}
+    return recorded
 
 
 @jax.jit
@@ -53,8 +80,8 @@ def check_same_state(gates, reference, graph, params, coords, *, epsilon, minimu
     for i, ref in enumerate(reference):
         stage_reference[:, i] = ref["stage"].transpose(1, 0, 2)
         states = stage_reference[0, i]
-        stages, end, verr, herr, error_ratio, flow, _ = probe(
-            states[0], float(ref["dt"]), graph, params, epsilon, minimum,
+        stages, end, verr, herr, error_ratio, flow, _ = checked_probe(
+            gates, f"A_observer_unchanged_{i + 1}", states[0], float(ref["dt"]), graph, params, epsilon, minimum,
         )
         direct = _rates_at_recorded_stages(states, graph, params)
         stages, end, verr, herr, error_ratio, flow, direct = jax.device_get(

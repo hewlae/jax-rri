@@ -45,12 +45,12 @@ uv run python scripts/visualize_hs.py /path/to/my-case /path/to/my-case/out \
 
 ## 検証・追試
 
-[検証範囲と結果](docs/verification/README.md)では、原版と一致を確認した処理と、Solo 川の河道流量などで残る差をまとめています。対応機能や入力条件は[モデル仕様](docs/model.md)を参照してください。
+[計算範囲・検証目的と版別の結果](docs/verification/README.md)では、原版と一致を確認した処理と、Solo 川の河道流量などで残る差をまとめています。対応機能や入力条件は[モデル仕様](docs/model.md)を参照してください。
 
-河道3セルの[局所比較（R02）](docs/verification/river.md)は、同梱の Fortran 参照値を使って原版や Docker なしで試せます。参照値には記録処理を加えた改変版 RRI-CUI 1.4.2.7 の計算結果が含まれます。
+[河道](docs/verification/river.md)、[斜面流・浸透](docs/verification/surface.md)、[適応刻み](docs/verification/rk.md)の局所比較は、同梱の Fortran 参照値を使って原版や Docker なしで試せます。参照値には記録処理を加えた改変版 RRI-CUI 1.4.2.7 の計算結果が含まれます。
 
 ```bash
-uv run --locked pytest tests/test_local_river.py::test_river_fortran_reference
+uv run --locked pytest tests/physics/test_fortran_reference.py
 ```
 
 原版から参照値を再生成する場合は、各自で入手した RRI-CUI のソースと Makefile を使います。合成流域の入力は自動生成でき、公式ケースの入力は別途用意します。[検証・追試手順](docs/reproduction.md)

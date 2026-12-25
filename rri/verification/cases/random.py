@@ -3,7 +3,7 @@
 import hashlib
 import re
 
-from .synthetic_basin import SyntheticBasin
+from ..cases.synthetic import SyntheticBasin
 
 GENERATOR_VERSION = 1
 _PREFIX = f"synthetic-random-v{GENERATOR_VERSION}"

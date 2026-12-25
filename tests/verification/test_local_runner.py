@@ -1,6 +1,7 @@
 """Run lifecycle tests use doubles, never a saved upstream result."""
 
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -48,9 +49,7 @@ def test_local_record_distinguishes_mismatch_from_execution_error(monkeypatch, t
 
 
 def test_published_checks_are_registered_once_and_have_instructions():
-    from pathlib import Path
-
-    docs = Path(__file__).resolve().parents[1] / "docs"
+    docs = Path(__file__).resolve().parents[2] / "docs"
     guide = (docs / "reproduction.md").read_text()
     expected = {
         "R02", "R03", "G02", "S01", "S02", "S03", "S04", "I01", "X01", "X02",
@@ -66,3 +65,17 @@ def test_published_checks_are_registered_once_and_have_instructions():
         detail = (docs / link).read_text()
         assert f"rri-verify local {name}" in detail
         assert all(check in detail for check in checks)
+
+
+def test_scope_matrix_covers_each_local_check_once():
+    overview = Path(__file__).resolve().parents[2] / "docs/verification/README.md"
+    rows = [
+        [cell.strip() for cell in line.strip("|").split("|")]
+        for line in overview.read_text().splitlines() if line.startswith("|")
+    ]
+    for checks in local.PROBES.values():
+        for check in checks:
+            matches = [row for row in rows if row[0].startswith(f"[{check} ")]
+            assert len(matches) == 1, f"Expected one scope row for {check}"
+            levels = matches[0][1:]
+            assert len(levels) == 4 and "●" in levels and set(levels) <= {"", "●"}, check

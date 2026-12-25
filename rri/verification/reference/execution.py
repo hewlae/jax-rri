@@ -1,65 +1,22 @@
-"""Build and run the unmodified Fortran source in Docker."""
+"""Execute a prepared reference case and validate its outputs."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 import os
-import platform
 import shutil
 import subprocess
 import tempfile
 
 import numpy as np
 
-from ..casefiles import ATTRIBUTION, fingerprint, inventory, schedule, sha256_file, validate_case, write_json
-from ..paths import upstream_root
-from .fixtures import check_synthetic_input_files, prepare, resolve_synthetic_basin
-
-VERSION = "1.4.2.7"
-COMPILER_FLAGS = {
-    "ifx": "-O3 -qopenmp",
-    "gfortran": "-O3 -fopenmp -fallow-argument-mismatch -ffp-contract=off -ffree-line-length-none",
-}
-BINARY = "0_rri_1_4_2_7_Linux"
+from ...casefiles import ATTRIBUTION, inventory, schedule, sha256_file, validate_case, write_json
+from ..cases.official import check_synthetic_input_files, prepare, resolve_synthetic_basin
+from .build import BINARY, build
 
 
 def utc_now():
     return datetime.now(timezone.utc).isoformat()
-
-
-def build(data, compiler_name="ifx"):
-    source = upstream_root(data) / "source"
-    if not (source / VERSION).is_dir() or not (source / "Makefile_1_4_2_7").is_file():
-        raise FileNotFoundError(f"Missing RRI-CUI source or Makefile: {source}")
-    flags = COMPILER_FLAGS[compiler_name]
-    compiler = subprocess.check_output([compiler_name, "--version"], text=True).splitlines()[0]
-    metadata = {
-        "source_version": VERSION, "source_sha256": fingerprint(inventory(source)),
-        "compiler": compiler, "flags": flags, "architecture": platform.machine(),
-        "image": os.environ.get("RRI_IMAGE_ID"),
-    }
-    key = fingerprint(metadata)[:16]
-    parent = data / "builds"
-    parent.mkdir(exist_ok=True)
-    destination = parent / key
-    if not (destination / BINARY).is_file():
-        stage = Path(tempfile.mkdtemp(dir=parent, prefix=f".build-{key}-"))
-        sources = stage / "source"
-        shutil.copytree(source / VERSION, sources)
-        with (stage / "build.log").open("wb") as log:
-            subprocess.run(
-                ["make", "-f", str(source / "Makefile_1_4_2_7"), f"F90={compiler_name}", f"FFLAGS={flags}"],
-                cwd=sources, stdout=log, stderr=subprocess.STDOUT, check=True,
-            )
-        (sources / BINARY).rename(stage / BINARY)
-        shutil.rmtree(sources)
-        write_json(stage / "build.json", metadata | {"binary_sha256": sha256_file(stage / BINARY)})
-        try:
-            stage.rename(destination)
-        except OSError:
-            if not (destination / BINARY).is_file():
-                raise
-            shutil.rmtree(stage)
-    return destination
 
 
 def check_outputs(root, control):
@@ -138,3 +95,12 @@ def run(data, prepared, build_root):
         manifest["finished_at"] = utc_now()
         write_json(run_root / "run.json", manifest)
     return run_root
+
+
+def run_many(data, prepared, jobs):
+    """Share one build and report runs in submission order."""
+    build_root = build(data)
+    with ThreadPoolExecutor(max_workers=jobs) as executor:
+        results = [executor.submit(run, data, root, build_root) for root in prepared]
+        for result in results:
+            yield result.result()

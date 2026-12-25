@@ -8,7 +8,7 @@ import pytest
 
 from rri.casefiles import ATTRIBUTION, write_json
 from rri import runtime
-from rri.verification import assessment, sweep
+from rri.verification.simulation import comparison, execution, sweep
 
 
 @pytest.fixture
@@ -78,8 +78,8 @@ def models(tmp_path, monkeypatch):
     monkeypatch.setattr(sweep, "prepare", prepare)
     monkeypatch.setattr(sweep.subprocess, "run", ifx)
     monkeypatch.setattr(runtime, "configure_jax", lambda: configured.append(True))
-    monkeypatch.setattr(assessment, "run_case", jax)
-    monkeypatch.setattr(assessment, "compare_saved", compare)
+    monkeypatch.setattr(execution, "run_case", jax)
+    monkeypatch.setattr(comparison, "compare_saved", compare)
     return calls, configured
 
 

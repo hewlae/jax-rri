@@ -4,11 +4,13 @@ import re
 
 import numpy as np
 
-from ..casefiles import ATTRIBUTION
-from ..solver import STORAGE_FIELDS
-from .comparison import load_hydro, load_snapshot, metrics, summarize_snapshots
-from .fixtures import check_synthetic_input_files
-from .synthetic_basin import (
+from ...casefiles import ATTRIBUTION
+from ...solver import STORAGE_FIELDS
+from ..comparison.criteria import synthetic_thresholds
+from ..comparison.metrics import metrics, summarize_snapshots
+from ..comparison.results import load_hydro, load_snapshot
+from ..cases.official import check_synthetic_input_files
+from ..cases.synthetic import (
     EXTERNAL_DT_S, GAUGE_NAMES, GAUGE_TIMES_S, GRID_SHAPE, SNAPSHOT_STEPS, STEPS,
 )
 
@@ -74,7 +76,7 @@ def compare_synthetic(case, jax_run, fortran, metadata, reference, basin):
     rain = np.array([basin.cumulative_rain_m3(time) for time in seconds])
     initial = basin.initial_storage_m3
     result["expected_budget_m3"] = {"initial_storage": initial, "cumulative_rain": rain.tolist()}
-    result["thresholds"] = _thresholds(result, storage, reference_rows, rounding, columns, basin, rain, initial)
+    result["thresholds"] = synthetic_thresholds(result, storage, reference_rows, rounding, columns, basin, rain, initial)
     return result
 
 
@@ -119,62 +121,3 @@ def _load_storage(path):
         exponents.append(int(exponent))
     rounding = 0.5 * 10.0 ** (np.asarray(exponents).reshape(values.shape) - 7)
     return values, rounding
-
-
-def _thresholds(report, storage, reference, rounding, columns, basin, rain, initial):
-    limits = {}
-
-    def limit(name, observed, bound):
-        limits[name] = {"limit": bound, "observed": float(observed), "passed": bool(observed <= bound)}
-
-    dry = initial == 0 and rain[-1] == 0
-    no_infiltration_storage = basin.conductivity_mps == 0 and not any(
-        depth for row in basin.infiltration_initial for depth in row
-    )
-    zero_volumes = ("out", "storage", "slope", "river", "infiltration") if dry else ()
-    if not dry and no_infiltration_storage:
-        zero_volumes = ("infiltration",)
-
-    quantities = {
-        "slope_depth_m": report["snapshots"]["hs"],
-        "interior_river_depth_m": report["snapshots"]["hr_river"],
-        "interior_river_discharge_m3_s": report["snapshots"]["qr_river"],
-        "gauge_stage_m": report["hydro_stage"],
-        "gauge_discharge_m3_s": report["hydro"],
-    }
-    for name, metric in quantities.items():
-        limit(f"{name}_max_abs", metric["max_abs"], 5e-6)
-        peaks = metric["actual_peak_abs"], metric["reference_peak_abs"]
-        if dry:
-            limit(f"{name}_dry_peak_abs", max(peaks), 0.0)
-        elif basin.require_wet_observations and min(peaks) <= 5e-6:
-            raise ValueError(f"Synthetic comparison requires nonzero {name} in both runs")
-
-    # The Fortran balance column is printed from the unrounded solver state.
-    # Check each run's residual independently, avoiding cancellation between runs.
-    limit("jax_balance_max_abs_m3", np.max(np.abs(storage[:, 3])), 1e-9)
-    limit("fortran_balance_max_abs_m3", np.max(np.abs(reference[1:, 5])), 1e-9)
-    for index, label in enumerate(STORAGE_FIELDS):
-        if label == "balance":
-            continue
-        column = columns[index]
-        error = np.abs(storage[:, index] - reference[1:, column])
-        # Allow binary64 evaluation noise in addition to half a printed digit.
-        tolerance = rounding[1:, column] + 1e-12
-        limit(f"{label}_max_rounding_ratio", np.max(error / tolerance), 1.0)
-        if label in zero_volumes:
-            limit(f"jax_{label}_zero_max_abs_m3", np.max(np.abs(storage[:, index])), 0.0)
-            limit(f"fortran_{label}_zero_max_abs_m3", np.max(np.abs(reference[:, column])), 0.0)
-
-    # Compute rain and starting volume from the generated input parameters.
-    limit("jax_rain_expected_max_abs_m3", np.max(np.abs(storage[:, 0] - rain)), 1e-9)
-    limit("fortran_rain_expected_max_rounding_ratio",
-          np.max(np.abs(reference[1:, 0] - rain) / (rounding[1:, 0] + 1e-12)), 1.0)
-    limit("jax_reconstructed_balance_max_abs_m3",
-          np.max(np.abs(storage[:, 0] - storage[:, 1] - storage[:, 2] + initial)), 1e-9)
-    printed_balance = reference[1:, 0] - reference[1:, 3] - reference[1:, 4] + reference[0, 4]
-    balance_rounding = rounding[1:, [0, 3, 4, 5]].sum(axis=1) + rounding[0, 4] + 1e-12
-    limit("fortran_reconstructed_balance_max_rounding_ratio",
-          np.max(np.abs(printed_balance - reference[1:, 5]) / balance_rounding), 1.0)
-    limit("fortran_initial_storage_abs_m3", abs(reference[0, 4] - initial), rounding[0, 4] + 1e-12)
-    return limits

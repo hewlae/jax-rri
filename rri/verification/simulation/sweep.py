@@ -6,14 +6,14 @@ import os
 from pathlib import Path
 import subprocess
 
-from ..casefiles import ATTRIBUTION, write_json
-from ..paths import verification_dir
-from .fixtures import prepare
-from .random_basin import GENERATOR_VERSION, random_name
-from .reference import utc_now
+from ...casefiles import ATTRIBUTION, write_json
+from ...paths import verification_dir
+from ..cases.official import prepare
+from ..cases.random import GENERATOR_VERSION, random_name
+from ..reference.execution import utc_now
 
 
-PROJECT = Path(__file__).resolve().parents[2]
+PROJECT = Path(__file__).resolve().parents[3]
 BATCH_SIZE = 32
 MAX_CASES = 10_000
 
@@ -94,7 +94,8 @@ def _require_run(path, prepared, implementation):
 
 
 def _compare(data, row):
-    from .assessment import compare_saved, run_case
+    from .comparison import compare_saved
+    from .execution import run_case
 
     try:
         path = run_case(data, row["name"])
@@ -166,7 +167,7 @@ def run_sweep(data, *, seed, count, start=0):
                 if "fortran_error" in row:
                     continue
                 if not configured:
-                    from ..runtime import configure_jax
+                    from ...runtime import configure_jax
                     configure_jax()
                     configured = True
                 _compare(data, row)

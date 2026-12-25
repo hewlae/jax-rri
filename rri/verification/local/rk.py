@@ -72,6 +72,10 @@ def prepare(root, source):
         reject_line=lines[691], shrink="\n".join(lines[693:695]), floor_line=lines[703],
         stages="\n".join(stages), error=lines[683],
     ), encoding="latin-1")
+    write_inputs(root)
+
+
+def write_inputs(root):
     with (root / "inputs.bin").open("xb") as stream:
         np.array(list(itertools.product(triplet(1.0), triplet(0.1))), dtype="<f8").tofile(stream)
         np.r_[triplet(0.2), np.full(3, -1.0), 1.0].astype("<f8").tofile(stream)

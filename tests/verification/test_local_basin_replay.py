@@ -61,7 +61,8 @@ def test_same_state_checks_all_trials_from_independent_reference_starts(tmp_path
         "A_recorded_stage_flow": (3, 6, 2),
     }
     assert report["failures"] == []
-    assert report["checks"].keys() == expected_shapes.keys()
+    observers = {f"A_observer_unchanged_{i}" for i in range(1, 4)}
+    assert report["checks"].keys() == expected_shapes.keys() | observers
     with np.load(tmp_path / "comparison-arrays.npz", allow_pickle=False) as arrays:
         for label, shape in expected_shapes.items():
             assert report["checks"][label]["count"] == np.prod(shape)

@@ -10,13 +10,13 @@ import jax.numpy as jnp
 import numpy as np
 from scipy.optimize import minimize
 
-from .assessment import load_hydro
-from ..execution import check_state, solve_small
-from ..casefiles import ATTRIBUTION, Control, write_json
-from .fixtures import prepare
-from ..domain import load_case
-from ..paths import verification_dir
-from ..solver import Settings
+from ..comparison.results import load_hydro
+from ...execution import check_state, solve_small
+from ...casefiles import ATTRIBUTION, Control, write_json
+from ..cases.official import prepare
+from ...domain import load_case
+from ...paths import verification_dir
+from ...solver import Settings
 
 
 @dataclass
