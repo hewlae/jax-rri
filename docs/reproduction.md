@@ -1,12 +1,12 @@
 # 検証・追試
 
-このページでは、各自の環境で同じ検査を実行し、判定を読み取る方法を説明します。対象を選ぶときは[検証範囲と結果](verification/README.md)、数値の意味は[比較指標と判定基準](verification/criteria.md)を参照してください。自分の `RRI_Input.txt` を使う[通常実行](../README.md#自分の-rri_inputtxt-を実行する)には原版や検証用の設定は不要です。
+このページでは、各自の環境で同じ検査を実行し、判定を読み取る方法を説明します。対象を選ぶときは[計算範囲・検証目的と版別の結果](verification/README.md)、数値の意味は[比較指標と判定基準](verification/criteria.md)を参照してください。自分の `RRI_Input.txt` を使う[通常実行](../README.md#自分の-rri_inputtxt-を実行する)には原版や検証用の設定は不要です。
 
 ## できることと必要な資産
 
 | 目的 | 手元に用意するもの |
 | --- | --- |
-| [pytest](README.md#開発者向けテスト)・[R02 の同梱参照値との比較](#r02-の参照値を再生成する) | ソースと Python の依存関係のみ |
+| [pytest](README.md#開発者向けテスト)・[同梱参照値との比較](#同梱参照値で照合する) | ソースと Python の依存関係のみ |
 | [JAX の内部検査](#jax-の内部検査)・[通常実行の検査](#通常実行の入出力を確認する) | 外部データルートと公式 `rectangle` 入力。入出力の保存物検査には原版と Docker も必要 |
 | [合成流域](#合成河道付き小流域を原版と比較する)・[乱数入力](#乱数入力を一括で比較する) | 外部データルート、原版ソース、Makefile、Docker |
 | [公式ケース](#新しいjaxfortran比較を行う)・[校正と再生](#固定された校正再生実験) | 合成流域と同じものに加え、対象の公式入力。校正は `rectangle` から生成 |
@@ -156,7 +156,7 @@ uv run --locked rri-verify compare --check \
 
 `ID` と `JAX_RUN` / `FORTRAN_RUN` は、各コマンドが表示する実際の実行パスに置き換えます。準備ケースは `RRI_DATA_ROOT/cases/CASE/ID/`、計算成果物は対応する `jax/` または `fortran/` 以下にあります。各runの `run.json` と準備ケースの `manifest.json` に実行・入力・ソース情報が記録され、比較指標は表示された `comparison.json` で確認できます。追試にはリポジトリのコミット（`git rev-parse HEAD`）、公式原版の版、コンパイラ環境、各runパスを控えてください。
 
-[固定合成ケースと乱数ケースの判定基準](verification/criteria.md#固定合成ケースと乱数ケース)に、比較時刻・出力の丸め幅・水収支の読み方をまとめています。ケースの生成条件は [synthetic_basin.py](../rri/verification/synthetic_basin.py) を参照してください。
+[固定合成ケースと乱数ケースの判定基準](verification/criteria.md#固定合成ケースと乱数ケース)に、比較時刻・出力の丸め幅・水収支の読み方をまとめています。ケースの生成条件は [cases/synthetic.py](../rri/verification/cases/synthetic.py) を参照してください。
 
 ### 乱数入力を一括で比較する
 
@@ -188,7 +188,7 @@ uv run --locked rri-verify compare --check \
 
 `totals` の `prepared` は準備できた件数、`compared` は比較した件数です。`success` と `failed` は比較の合否、`uncompared` は比較できなかった件数、`preparation_failed` は準備失敗件数です。全件が合格すると `summary.json` のパスを表示します。準備・実行の失敗、未比較、閾値超過があれば、サマリーを保存して非ゼロで終了します。原因は各ケースとバッチの記録で確認できます。
 
-生成条件は [`random_basin.py`](../rri/verification/random_basin.py) を参照してください。
+生成条件は [`cases/random.py`](../rri/verification/cases/random.py) を参照してください。
 
 ## 原版と同じ内部状態から計算する
 
@@ -217,13 +217,13 @@ uv run --locked rri-verify local river
 
 [水理量の判定](verification/criteria.md#水理量の判定)には、G-minimum、T04-evidence、A-hydraulic で使う量ごとの許容値を記載しています。
 
+### 同梱参照値で照合する
+
+`uv run --locked pytest tests/physics/test_fortran_reference.py` で、[河道](verification/river.md)の345状態、[斜面流・浸透](verification/surface.md)の29条件（計87状態）、[適応刻み](verification/rk.md)の9通りの採否条件と負値の処理を検査できます。合成入力を再生成し、入力と復元した出力のハッシュを確認して、原版を実行した場合と同じ判定処理を通します。原版や Docker は不要です。
+
 ### R02 の参照値を再生成する
 
-通常の pytest と CI は、独自に作成した345状態の[同梱参照値](../tests/fixtures/river-reference.json)を使い、原版や Docker を起動せずに JAX と照合します。同梱データは、記録処理を加えた場合と加えない場合の Intel Fortran の計算結果です。次のコマンドで入力と参照値のハッシュを検査し、原版を実行したときと同じ基準で数値を比較します。
-
-```sh
-uv run --locked pytest tests/test_local_river.py::test_river_fortran_reference
-```
+[河道の参照値](../tests/fixtures/river-reference.json)には、記録処理を加えた場合と加えない場合の Intel Fortran の計算結果が含まれます。
 
 参照値を新たに計算する場合は、上記の準備後に `uv run --locked rri-verify local river` を実行します。表示された `local-river-…` の実行ディレクトリを `local_river_run_dir` に設定し、計算結果を別ファイルに書き出します。
 
@@ -232,7 +232,18 @@ uv run --locked python scripts/export_river_reference.py "$local_river_run_dir" 
 diff -u tests/fixtures/river-reference.json "$local_river_run_dir/river-reference.json"
 ```
 
-書き出しには R02 の比較に合格した記録を使います。JSON に差があれば、入力、ifx の版・フラグ、記録処理の有無と判定結果を確認してから更新を判断してください。実行ディレクトリには原版のコピーやバイナリが含まれるため公開しないでください。
+### 斜面流・浸透と適応刻みの参照値を再生成する
+
+`uv run --locked rri-verify local surface` と `uv run --locked rri-verify local rk` を順に実行します。表示された実行ディレクトリをそれぞれ `surface_dir` と `rk_dir` に設定してから、次を実行します。
+
+```sh
+uv run --locked python scripts/export_local_reference.py surface "$surface_dir" > "$surface_dir/surface-reference.json"
+diff -u tests/fixtures/surface-reference.json "$surface_dir/surface-reference.json"
+uv run --locked python scripts/export_local_reference.py rk "$rk_dir" > "$rk_dir/rk-reference.json"
+diff -u tests/fixtures/rk-reference.json "$rk_dir/rk-reference.json"
+```
+
+いずれの書き出しにも合格した実行記録を使います。JSON に差があれば、入力、ifx の版・フラグ、記録処理の有無と判定結果を確認してから更新を判断してください。実行ディレクトリには原版のコピーやバイナリが含まれるため公開しないでください。
 
 ## 通常実行の入出力を確認する
 

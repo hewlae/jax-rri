@@ -13,8 +13,8 @@ from rri.domain import load_case
 from rri.execution import check_state, solve_small
 from rri.runtime import configure_jax
 from rri.solver import Observation, Settings, initial_state, snapshot_step, trajectory
-from rri.verification.recording import simulate_case
-from rri.verification.synthetic_basin import write_coupled_basin
+from rri.verification.simulation.recording import simulate_case
+from rri.verification.cases.synthetic import write_coupled_basin
 
 
 STORAGE_FIELDS = ("rain", "out", "storage", "balance", "slope", "river", "infiltration")

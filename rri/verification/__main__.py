@@ -1,10 +1,9 @@
 """Command line for local reference, differentiable runs, and assessment."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .fixtures import CASES, VARIANTS, prepare, require_registered_case
+from .cases.official import CASES, VARIANTS, prepare, require_registered_case
 from .local import PROBES
 from ..paths import require_data
 
@@ -77,7 +76,7 @@ def main():
             for name in names:
                 print(case_path(name))
         else:
-            from .reference import build, run
+            from .reference.execution import run_many
             if args.jobs < 1:
                 parser.error("--jobs must be positive")
             if args.prepared and (args.cases or args.variants):
@@ -86,19 +85,16 @@ def main():
             for root in prepared:
                 if not root.resolve().is_relative_to(data / "cases"):
                     parser.error(f"Prepared directories must be under {data / 'cases'}")
-            build_root = build(data)
-            with ThreadPoolExecutor(max_workers=args.jobs) as executor:
-                results = [executor.submit(run, data, root, build_root) for root in prepared]
-                for result in results:
-                    print(result.result())
+            for result in run_many(data, prepared, args.jobs):
+                print(result)
     elif args.command == "jax":
-        from .assessment import run_case
+        from .simulation.execution import run_case
         print(run_case(data, args.case, args))
     elif args.command == "compare":
-        from .assessment import compare_saved
+        from .simulation.comparison import compare_saved
         print(compare_saved(data, args.jax_run, args.fortran_run, check=args.check))
     elif args.command == "sweep":
-        from .sweep import SweepError, run_sweep
+        from .simulation.sweep import SweepError, run_sweep
         try:
             print(run_sweep(data, seed=args.seed, count=args.count, start=args.start))
         except SweepError as error:
@@ -107,13 +103,13 @@ def main():
         from .local import run
         print(run(data, args.probe))
     elif args.command == "check":
-        from .assessment import verify
+        from .checks import verify
         print(verify(data))
     elif args.command == "calibrate":
-        from .calibration import calibrate
+        from .checks.calibration import calibrate
         print(calibrate(data, case_path, args.target_train, args.target_holdout))
     else:
-        from .calibration import check_replay
+        from .checks.calibration import check_replay
         print(check_replay(data, args.calibration, args.fortran_baseline, args.fortran_fit))
 
 

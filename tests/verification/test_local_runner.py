@@ -50,7 +50,7 @@ def test_local_record_distinguishes_mismatch_from_execution_error(monkeypatch, t
 def test_published_checks_are_registered_once_and_have_instructions():
     from pathlib import Path
 
-    docs = Path(__file__).resolve().parents[1] / "docs"
+    docs = Path(__file__).resolve().parents[2] / "docs"
     guide = (docs / "reproduction.md").read_text()
     expected = {
         "R02", "R03", "G02", "S01", "S02", "S03", "S04", "I01", "X01", "X02",
@@ -58,6 +58,8 @@ def test_published_checks_are_registered_once_and_have_instructions():
     }
     listed = [check for group in local.PROBES.values() for check in group]
     assert sorted(listed) == sorted(expected)
+    overview = (docs / "verification/README.md").read_text()
+    scope = "\n".join(line for line in overview.splitlines() if line.startswith("| L"))
     for name, checks in local.PROBES.items():
         module = local.probe(name)
         assert all(callable(getattr(module, entry)) for entry in ("prepare", "run_ifx", "compare"))
@@ -66,3 +68,5 @@ def test_published_checks_are_registered_once_and_have_instructions():
         detail = (docs / link).read_text()
         assert f"rri-verify local {name}" in detail
         assert all(check in detail for check in checks)
+        for check in checks:
+            assert check in scope, f"Missing computation scope for {check}"

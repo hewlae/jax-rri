@@ -1,0 +1,27 @@
+{
+  "probe": "rk",
+  "checks": [
+    "T03"
+  ],
+  "reference_version": "1.4.2.7",
+  "attribution": {
+    "original_copyright": "The original RRI Model Program is copyright Public Works Research Institute (ICHARM).",
+    "modified_program": "Synthetic results from RRI-CUI 1.4.2.7 modified for the rk comparison.",
+    "redistribution": "Retain the original copyright attribution and modified-program provenance when publishing or redistributing results.",
+    "terms": "https://www.pwri.go.jp/icharm/research/rri/rri_contract_j.html",
+    "license_scope": "These calculation results are outside the scope of Apache-2.0."
+  },
+  "build": {
+    "compiler": "ifx (IFX) 2025.3.2",
+    "flags": "-O3 -qopenmp",
+    "omp_threads": 1,
+    "image": "sha256:e458f1d020df940e094b815eb75a9daf1e719d19ff2a30db4ef65601d163ffd4",
+    "source_sha256": "700fc9334a6c9012bd305b1025bd51026e286f29ee28fc6f979522b54bb6d077",
+    "objects_sha256": "95459349f1f3d875ff6787ff33a5bfb3f5351eb70c0bb5a360f7ba985f2302cd"
+  },
+  "inputs_sha256": "86af4b2c899c7dbfeaee619c59616918ce36e98bf25f4b43425a2419228e4f3c",
+  "outputs": {
+    "fortran-control.bin": {"sha256": "8cb67653224bec9bb2a064133277c9eb419ddcb80453dfc67981512c585a653d", "rows": [[0.9999999999999999, 0.09999999999999999, 0, 0, 0.09999999999999999, 0.09999999999999999], [0.9999999999999999, 0.1, 0, 1, 0.1, 0.1], [0.9999999999999999, 0.10000000000000002, 0, 0, 0.10000000000000002, 0.10000000000000002], [1.0, 0.09999999999999999, 0, 0, 0.09999999999999999, 0.09999999999999999], [1.0, 0.1, 0, 1, 0.1, 0.1], [1.0, 0.10000000000000002, 0, 0, 0.10000000000000002, 0.10000000000000002], [1.0000000000000002, 0.09999999999999999, 0, 0, 0.09999999999999999, 0.09999999999999999], [1.0000000000000002, 0.1, 0, 1, 0.1, 0.1], [1.0000000000000002, 0.10000000000000002, 1, 0, 0.1, 0.0]]},
+    "fortran-stages.bin": {"sha256": "cda58dc0d5d7a4c45e18058ea49f41e8a803c4c2e33a2fe1bd82a3d85eac05a7", "rows": [[-2.7755575615628914e-17, 0.0, 2.7755575615628914e-17, 0.0, 0.0, 2.7755575615628914e-17], [-0.1, -0.09999999999999998, -0.09999999999999995, 0.0, 0.0, 0.0], [-0.3999999999999999, -0.39999999999999986, -0.3999999999999998, 0.0, 0.0, 0.0], [-0.8, -0.8, -0.7999999999999999, 0.0, 0.0, 0.0], [-0.675, -0.675, -0.6749999999999999, 0.0, 0.0, 0.0], [-0.8, -0.8, -0.7999999999999999, 0.0, 0.0, 0.0], [-6.938893903907228e-18, -6.938893903907228e-18, -6.938893903907228e-18]]}
+  }
+}

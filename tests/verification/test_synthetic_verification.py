@@ -11,10 +11,10 @@ import pytest
 from rri.casefiles import inventory, sha256_file, write_json
 from rri.execution import run_input
 from rri.verification import __main__ as cli
-from rri.verification import reference
-from rri.verification.assessment import compare_saved
-from rri.verification.fixtures import CASES, VARIANTS, prepare
-from rri.verification.synthetic_basin import SYNTHETIC_CASE
+from rri.verification.reference import build as reference_build, execution as reference_execution
+from rri.verification.simulation.comparison import compare_saved
+from rri.verification.cases.official import CASES, VARIANTS, prepare
+from rri.verification.cases.synthetic import SYNTHETIC_CASE
 
 
 CASE_ID = "c21ec8c7a4dcaec7"
@@ -61,8 +61,8 @@ def test_cli_selection_preserves_defaults_and_accepts_explicit_synthetic(
 
     monkeypatch.setattr(cli, "require_data", lambda **_: tmp_path)
     monkeypatch.setattr(cli, "prepare", prepared)
-    monkeypatch.setattr(reference, "build", lambda data: data / "mock-build")
-    monkeypatch.setattr(reference, "run", lambda data, root, build: root)
+    monkeypatch.setattr(reference_execution, "build", lambda data: data / "mock-build")
+    monkeypatch.setattr(reference_execution, "run", lambda data, root, build: root)
     _cli(monkeypatch, tmp_path, command, *selection)
     assert tuple(names) == expected
 
@@ -104,7 +104,7 @@ def test_reference_run_checks_copied_inputs_after_execution(
     prepared = prepare(tmp_path, SYNTHETIC_CASE)
     build = tmp_path / "build"
     build.mkdir()
-    binary = build / reference.BINARY
+    binary = build / reference_build.BINARY
     binary.write_text("reference runner test double")
     write_json(build / "build.json", {"binary_sha256": sha256_file(binary)})
 
@@ -117,12 +117,12 @@ def test_reference_run_checks_copied_inputs_after_execution(
             (cwd / "rain.txt").write_text("changed by reference")
         return subprocess.CompletedProcess(command, 0)
 
-    monkeypatch.setattr(reference.subprocess, "run", run_reference)
+    monkeypatch.setattr(reference_execution.subprocess, "run", run_reference)
     if rewrites_input:
         with pytest.raises(ValueError, match="does not match case provenance"):
-            reference.run(tmp_path, prepared, build)
+            reference_execution.run(tmp_path, prepared, build)
     else:
-        reference.run(tmp_path, prepared, build)
+        reference_execution.run(tmp_path, prepared, build)
     manifest, = (tmp_path / "fortran").glob("*/*/run-*/run.json")
     assert json.loads(manifest.read_text())["status"] == ("failed" if rewrites_input else "success")
     assert prepare(tmp_path, SYNTHETIC_CASE) == prepared

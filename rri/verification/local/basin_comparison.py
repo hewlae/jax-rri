@@ -11,7 +11,7 @@ from rri import solver
 from rri.domain import Graph, load_case
 from rri.solver import integrate, river_rates, river_storage_area
 
-from .basin_replay import check_same_state, probe
+from .basin_replay import check_same_state, checked_probe
 from .coupling_support import differences, read
 from .hydraulic import bitwise_tree, capture_control, river_trials, trace_trials
 
@@ -174,7 +174,9 @@ def check_a(root, meta, gates):
         gates.equal(f"{label}_schedule", [ref["time"], ref["dt"], time], [t0, dt, t0 + dt])
         gates.equal(f"{label}_saved_proposal", ref["volume"], end_v, coords=coords)
         for variant, g, p, mandatory in (("shared", shared, params, True), ("native", graph, case.params, False)):
-            values = probe(volume, float(dt), g, p, settings.epsilon, .1)
+            values = checked_probe(
+                gates, f"{label}_{variant}_observer_unchanged", volume, float(dt), g, p, settings.epsilon, .1,
+            )
             a_fixed(gates, f"{label}_{variant}", values, ref, coords, river_storage_area(g), mandatory=mandatory)
 
     ref = read_attempts(root / "adaptive/river-attempts.bin", n)
@@ -195,7 +197,9 @@ def check_a(root, meta, gates):
     gates.equal("A_adaptive_trial_count", (int(count), len(got)), (len(ref), len(ref)))
     river_trials(gates, "A_adaptive", got, ref, t0, .1)
     for trial, (j, f) in enumerate(zip(got, ref), start=1):
-        values = np.asarray(probe(j["volume"], j["dt"], shared, params, settings.epsilon, .1)[0])
+        values = checked_probe(
+            gates, f"A_attempt_{trial:02d}_observer_unchanged", j["volume"], j["dt"], shared, params, settings.epsilon, .1,
+        )[0]
         for field, idx, kind in (("volume", 0, "volume"), ("depth", 1, "depth"), ("net_rate", 2, "net_rate"), ("flow", 3, "flow")):
             gates.compare(f"A_attempt_{trial:02d}_stage_{field}", values[:, idx], f["stage"][:, idx],
                           kind, coords=coords, area=shared.river_area if kind == "volume" else None)

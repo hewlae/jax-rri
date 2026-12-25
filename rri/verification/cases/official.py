@@ -8,10 +8,10 @@ import tempfile
 
 import numpy as np
 
-from ..casefiles import ATTRIBUTION, Control, LAND_FIELDS, fingerprint, inventory, load_grid, rain_frames, sha256_file, write_json
-from ..paths import upstream_root
-from .random_basin import random_basin
-from .synthetic_basin import SYNTHETIC_BASINS, SYNTHETIC_CASE, write_synthetic_basin
+from ...casefiles import ATTRIBUTION, Control, LAND_FIELDS, fingerprint, inventory, load_grid, rain_frames, sha256_file, write_json
+from ...paths import upstream_root
+from .random import random_basin
+from .synthetic import SYNTHETIC_BASINS, SYNTHETIC_CASE, write_synthetic_basin
 
 CASES = ("rectangle", "solo15s", "solo30s")
 SCALAR_FIELDS = {
@@ -89,11 +89,11 @@ def _prepare_synthetic(data, name, basin):
         case_id = _case_id(inputs, {})
         destination = parent / case_id
         if name == SYNTHETIC_CASE:
-            source = "rri.verification.synthetic_basin.write_coupled_basin"
+            source = "rri.verification.cases.synthetic.write_coupled_basin"
         elif name in SYNTHETIC_BASINS:
-            source = "rri.verification.synthetic_basin.write_synthetic_basin"
+            source = "rri.verification.cases.synthetic.write_synthetic_basin"
         else:
-            source = "rri.verification.random_basin.random_basin"
+            source = "rri.verification.cases.random.random_basin"
         manifest = {
             "case": name, "case_id": case_id,
             "source": source,

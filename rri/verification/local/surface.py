@@ -119,9 +119,6 @@ def write_fixture(work, cells, changes, states):
 
 
 def prepare(root: Path, source: Path) -> None:
-    from rri.casefiles import write_json
-    from rri.domain import D8
-
     # Insert only measurements into the local, fingerprint-verified main program.
     program = (source / "RRI.f90").read_bytes().splitlines(keepends=True)
     for line, addition in (
@@ -131,6 +128,14 @@ def prepare(root: Path, source: Path) -> None:
     ):
         program.insert(line - 1, addition.encode("ascii"))
     (root / "surface_driver.f90").write_bytes(b"".join(program))
+
+    write_inputs(root)
+
+
+def write_inputs(root):
+    """Generate the same synthetic cases for live and archived comparisons."""
+    from rri.casefiles import write_json
+    from rri.domain import D8
 
     setup = {}
     for name, (direction, elevations, controls, states) in fixtures().items():
@@ -148,7 +153,7 @@ def prepare(root: Path, source: Path) -> None:
 
 
 def run_ifx(root: Path, compiled: Path) -> None:
-    from ..reference import COMPILER_FLAGS
+    from ..reference.build import COMPILER_FLAGS
 
     executable = root / "surface-probe"
     objects = sorted(path for path in compiled.glob("*.o") if path.name.lower() != "rri.o")

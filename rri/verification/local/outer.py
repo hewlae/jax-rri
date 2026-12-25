@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 
 from ...casefiles import Control, load_grid
-from ..reference import COMPILER_FLAGS
+from ..reference.build import COMPILER_FLAGS
 
 
 TRIALS = {

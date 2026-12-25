@@ -125,7 +125,7 @@ def compare_exchange_raw(work, names, *, has_quiet, selected=None):
 
 
 def check_exchange(root, scope):
-    from rri.verification.assessment import verify_zero_exchange_head
+    from rri.verification.checks.gradients import verify_zero_exchange_head
 
     # The first ten probes cover fall and the three triplets around the bank
     # or levee. The remaining probes cover the overflow laws and redistribution.

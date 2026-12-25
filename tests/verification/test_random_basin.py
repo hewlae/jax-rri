@@ -5,8 +5,8 @@ import pytest
 
 from rri.casefiles import inventory
 from rri.domain import D8, load_case
-from rri.verification.random_basin import random_basin, random_name
-from rri.verification.synthetic_basin import write_synthetic_basin
+from rri.verification.cases.random import random_basin, random_name
+from rri.verification.cases.synthetic import write_synthetic_basin
 
 
 @pytest.mark.parametrize("seed,index", [
@@ -115,7 +115,8 @@ def test_random_case_cli_prepare_jax_resume_fortran_and_compare(tmp_path, monkey
 
     from rri.casefiles import sha256_file, write_json
     from rri.execution import run_input
-    from rri.verification import __main__ as cli, reference
+    from rri.verification import __main__ as cli
+    from rri.verification.reference import build as reference_build, execution as reference_execution
 
     def invoke(command, *args):
         monkeypatch.setattr(sys, "argv", ["rri-verify", command, *map(str, args)])
@@ -142,7 +143,7 @@ def test_random_case_cli_prepare_jax_resume_fortran_and_compare(tmp_path, monkey
 
     build = tmp_path / "build"
     build.mkdir()
-    binary = build / reference.BINARY
+    binary = build / reference_build.BINARY
     binary.write_text("ifx output double")
     write_json(build / "build.json", {"binary_sha256": sha256_file(binary)})
 
@@ -151,8 +152,8 @@ def test_random_case_cli_prepare_jax_resume_fortran_and_compare(tmp_path, monkey
         run_input(cwd / "RRI_Input.txt")
         return CompletedProcess(command, 0)
 
-    monkeypatch.setattr(reference, "build", lambda _: build)
-    monkeypatch.setattr(reference.subprocess, "run", run_reference)
+    monkeypatch.setattr(reference_execution, "build", lambda _: build)
+    monkeypatch.setattr(reference_execution.subprocess, "run", run_reference)
     invoke("fortran", name)
     (fortran,) = (tmp_path / "fortran" / name / case_id).glob("run-*")
 
@@ -187,8 +188,9 @@ def test_custom_prepared_case_can_resume_and_compare(tmp_path):
     from rri.casefiles import write_json
     from rri.execution import run_input
     from rri.runtime import configure_jax
-    from rri.verification.assessment import compare_saved, run_case
-    from rri.verification.fixtures import prepare
+    from rri.verification.simulation.comparison import compare_saved
+    from rri.verification.simulation.execution import run_case
+    from rri.verification.cases.official import prepare
 
     configure_jax()
     fixed_name = "synthetic-coupled"

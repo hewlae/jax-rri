@@ -24,10 +24,10 @@ from rri.runtime import configure_jax
 
 configure_jax()
 
-import rri.verification.assessment as assessment
+import rri.verification.simulation.execution as verification_run
 import rri.execution as execution
 from rri.casefiles import validate_case
-from rri.verification.fixtures import prepare
+from rri.verification.cases.official import prepare
 from rri.paths import require_data
 
 
@@ -185,8 +185,8 @@ def main():
     # Verification keeps recorded outputs and calls the same numerical execution.
     args = Namespace(resume=None, epsilon=None, max_attempts=None, absolute_error=None,
                      step_scale=None, river_average=None, river_flux_tolerance=None, fortran=None)
-    with patch.object(assessment, 'prepare', lambda data, name: prepared):
-        recorded = assessment.run_case(base, 'input-ux-check', args)
+    with patch.object(verification_run, 'prepare', lambda data, name: prepared):
+        recorded = verification_run.run_case(base, 'input-ux-check', args)
     for index in (1, 2):
         with np.load(recorded / f'snapshot-{index:06d}.npz') as frame:
             observed = np.loadtxt(case / 'out' / f'hs_{index:06d}.out', ndmin=2)

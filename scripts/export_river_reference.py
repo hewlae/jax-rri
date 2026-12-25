@@ -4,43 +4,17 @@ import argparse
 from hashlib import sha256
 import json
 from pathlib import Path
-import re
 import sys
 
 from rri.casefiles import sha256_file
-from rri.verification.local import PROBES, SOURCE_SHA256, river
-from rri.verification.reference import COMPILER_FLAGS, VERSION
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
+from rri.verification.local import river
+from rri.verification.reference.build import VERSION
+from export_local_reference import require, validated_run
 
 
 def export(root):
-    reference = json.loads((root / "reference.json").read_text(encoding="utf-8"))
-    comparison = json.loads((root / "comparison.json").read_text(encoding="utf-8"))
-    require(
-        comparison["probe"] == "river"
-        and comparison["checks"] == list(PROBES["river"])
-        and comparison["status"] == "passed"
-        and comparison["reference_version"] == VERSION
-        and comparison["reference"] == reference,
-        "Expected a successful R02 comparison of this reference run",
-    )
-    compiler = re.fullmatch(r"(ifx \(IFX\) [0-9]+\.[0-9]+\.[0-9]+)(?: [0-9]{8})?", reference["compiler"])
-    require(
-        compiler is not None
-        and reference["flags"] == COMPILER_FLAGS["ifx"]
-        and type(reference["omp_threads"]) is int
-        and reference["omp_threads"] == 1
-        and reference["source_sha256"] == SOURCE_SHA256
-        and re.fullmatch(r"sha256:[0-9a-f]{64}", reference["image"])
-        and re.fullmatch(r"[0-9a-f]{64}", reference["objects_sha256"]),
-        "Unexpected ifx build metadata",
-    )
+    comparison, files, build = validated_run(root, "river")
     input_name, recorded_name, quiet_name = "boundary-input.bin", "boundary-output.bin", "boundary-quiet.bin"
-    files = reference["files"]
     prepared = {name: files[name] for name in (input_name, "driver.f90", "record-river.f90")}
     encoded_input = (root / input_name).read_bytes()
     require(encoded_input == river._input_bytes(), "Unexpected R02 synthetic input")
@@ -101,10 +75,7 @@ def export(root):
             "license_scope": "These calculation results are outside the scope of Apache-2.0.",
         },
         "reference_version": VERSION,
-        "build": {
-            "compiler": compiler[1],
-            **{key: reference[key] for key in ("flags", "omp_threads", "image", "source_sha256", "objects_sha256")},
-        },
+        "build": build,
         "sha256": digests,
         "case_fields": ["name", "recorded", "quiet"],
         "output_fields": ["flow_m3s[3]", "net_rate_m3s[3]", "gradient[3]", "effective_depth_m[3]", "donor[3]"],

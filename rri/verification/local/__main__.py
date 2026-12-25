@@ -10,7 +10,7 @@ import tempfile
 
 from ...casefiles import fingerprint, inventory, write_json
 from ...paths import require_data
-from ..reference import COMPILER_FLAGS
+from ..reference.build import COMPILER_FLAGS
 from . import SOURCE_SHA256, probe, verified_source
 
 

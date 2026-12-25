@@ -8,7 +8,7 @@ import pytest
 from rri.casefiles import Control, inventory
 from rri.domain import load_case
 from rri.output_formats import OutputPlan
-from rri.verification.synthetic_basin import write_coupled_basin
+from rri.verification.cases.synthetic import write_coupled_basin
 
 
 @pytest.fixture

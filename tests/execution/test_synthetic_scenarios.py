@@ -21,9 +21,9 @@ from rri.solver import (
     river_area_ratio, river_storage_area, river_volume, slope_rates, snapshot_step,
 )
 from rri.verification import __main__ as verify_cli
-from rri.verification.assessment import compare_saved
-from rri.verification.fixtures import prepare
-from rri.verification.synthetic_basin import (
+from rri.verification.simulation.comparison import compare_saved
+from rri.verification.cases.official import prepare
+from rri.verification.cases.synthetic import (
     SYNTHETIC_BASINS, SYNTHETIC_CASE, write_synthetic_basin,
 )
 
@@ -40,7 +40,7 @@ def _scenario_runs(tmp_path, monkeypatch, name):
     monkeypatch.setenv("RRI_UPSTREAM_ROOT", str(tmp_path / "missing-upstream"))
     prepared = prepare(tmp_path, name)
     manifest = json.loads((prepared / "manifest.json").read_text())
-    assert manifest["source"] == "rri.verification.synthetic_basin.write_synthetic_basin"
+    assert manifest["source"] == "rri.verification.cases.synthetic.write_synthetic_basin"
     case = load_case(prepared / "input")
 
     monkeypatch.setattr(sys, "argv", ["rri-verify", "jax", name])

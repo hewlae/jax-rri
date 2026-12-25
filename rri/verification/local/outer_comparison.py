@@ -13,6 +13,7 @@ import numpy as np
 from rri import solver
 from rri.solver import river_storage_area
 from rri.domain import Graph, load_case
+from .basin_replay import checked_probe
 from .hydraulic import bitwise_tree, capture_control, river_trials, trace_trials
 from .coupling_support import differences, read, replace_once
 
@@ -315,28 +316,37 @@ def compare_depth(root, shared_conversion):
     return {"failures": failures, "fixtures": all_trials}
 
 
-@jax.jit
-def probe(volume, dt, graph, params, epsilon, minimum):
-    """Record the production Cash–Karp calculations via their RHS, including each stage's input."""
-    observations = []
-
-    def rhs(state):
-        rate, discharge = solver.river_rates(state, params, graph)
-        observations.append(jnp.stack((state, state / river_storage_area(graph), rate, discharge)))
-        return rate, discharge
-
-    final, volume_error, average, _ = solver.cash_karp(rhs, volume, dt)
-    depth_error = volume_error / river_storage_area(graph)
-    reported = jax.lax.cond(dt == minimum, lambda _: solver.river_rates(final, params, graph)[1],
-                            lambda _: average, operand=None)
-    return (jnp.stack(observations), final, volume_error, depth_error, jnp.max(depth_error) / epsilon,
-            reported, final / river_storage_area(graph))
-
-
 def outer_controls(rows):
     return [dict(time=time, dt=dt, ratio=ratio, rejected=bool(reject), next_dt=next_dt, next_time=next_time,
                  stages=stages, volume=end, flow=six / (6 * dt))
             for _, time, dt, ratio, reject, next_dt, next_time, stages, end, six in rows]
+
+
+def reference_entries(initial, attempts):
+    """A rejected trial consumes no volume, including across repeated retries."""
+    entry = initial
+    for attempt in attempts:
+        yield entry
+        if not attempt["rejected"]:
+            entry = attempt["volume"]
+
+
+def check_reference_trials(gates, initial, attempts, graph, params, coords, area, epsilon, minimum):
+    """Replay the reference history independently of the adaptive JAX trajectory."""
+    entries = reference_entries(initial, attempts)
+    for i, (entry, attempt) in enumerate(zip(entries, attempts, strict=True), start=1):
+        label = f"G_trial_start_{i:02d}"
+        stages, updated, _, _, ratio, flow, _ = checked_probe(
+            gates, f"{label}_observer_unchanged", entry, attempt["dt"], graph, params, epsilon, minimum,
+        )
+        raw = attempt["stages"]
+        volumes = np.vstack((entry, np.maximum(raw[:-1, 1], 0)))
+        gates.compare(f"{label}_stage_volume", stages[:, 0], volumes, "volume", coords=coords, area=area)
+        gates.compare(f"{label}_stage_depth", stages[:, 1], volumes / area, "depth", coords=coords)
+        gates.compare(f"{label}_stage_flow", stages[:, 3], raw[:, 0], "flow", coords=coords)
+        gates.compare(f"{label}_updated_volume", updated, attempt["volume"], "volume", coords=coords, area=area)
+        gates.compare(f"{label}_ratio", ratio, attempt["ratio"], "ratio")
+        gates.compare(f"{label}_flow_selected", flow, attempt["flow"], "flow", coords=coords)
 
 
 def check_g(root, gates):
@@ -372,9 +382,10 @@ def check_g(root, gates):
                 (len(ref), sum(~accepted), sum(accepted & (f_dt == .1)), sum(accepted & (f_dt < .1))),
                 (15, 4, 10, 1))
     gates.equal("G_jax_trial_count", (len(got), int(count)), (15, 15))
+    storage_area = area * ratio
+    check_reference_trials(gates, reference["start_volume"], ref, graph, case.params, r, storage_area, epsilon, minimum)
     river_trials(gates, "G", got, ref, 0, .1)
     gates.require("G_terminal_time", bool(got) and got[-1]["next_time"] == case.dt)
-    storage_area = area * ratio
     gates.observations["G_geometry"] = {
         "cell_area_difference_m2": float(graph.area - area),
         "storage_area_difference_m2": (river_storage_area(graph) - storage_area).tolist(),
@@ -383,7 +394,9 @@ def check_g(root, gates):
     gates.compare("G_entry_volume", phases["start_volume"], reference["start_volume"], "volume", coords=r, area=storage_area)
     f_entry = reference["start_volume"]
     for i, (j, f) in enumerate(zip(got, ref), start=1):
-        stages = np.asarray(probe(j["volume"], j["dt"], graph, case.params, settings.epsilon, .1)[0])
+        stages = checked_probe(
+            gates, f"G_attempt_{i:02d}_observer_unchanged", j["volume"], j["dt"], graph, case.params, settings.epsilon, .1,
+        )[0]
         raw = f["stages"]
         f_volume = np.vstack((f_entry, np.maximum(raw[:-1, 1], 0)))
         gates.compare(f"G_attempt_{i:02d}_stage_volume", stages[:, 0], f_volume, "volume", coords=r, area=storage_area)
