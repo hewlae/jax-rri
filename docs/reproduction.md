@@ -111,6 +111,57 @@ uv run --locked python -m rri.verification prepare rectangle
 
 どちらも360時間の計算です。原版の実行には長時間かかるため、まず1ケースずつ実行してください。既存の参照を再利用するときは、対応する Fortran 実行ディレクトリを `compare` の第2引数に指定します。完了状態と入力ハッシュの一致を確認するほか、`run.json` で原版の版とビルド条件を確認してください。[全期間の比較結果](verification/README.md#solo-川の全期間比較)
 
+#### 差が大きい時刻とセルを調べる
+
+比較に使った実行ディレクトリと入力を残した状態で、次の例に `comparison.json` のパスを渡します。内部河道流量は m³/s、最大浸水深は m、時刻は計算開始からの秒数、行・列は1始まりです。
+
+```bash
+uv run --locked python - "$RRI_DATA_ROOT/verification/compare-XXXXXXXX/comparison.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from rri.domain import load_case
+from rri.verification.comparison.results import load_snapshot
+
+report = json.loads(Path(sys.argv[1]).read_text())
+run, work = Path(report["jax_run"]), Path(report["run"]) / "work"
+meta = json.loads((run / "run.json").read_text())["case"]
+case = load_case(run.parents[3] / "cases" / meta["case"] / meta["case_id"] / "input")
+internal = case.graph.river_cell[~case.graph.river_outlet]
+cells = np.argwhere(case.slope_index >= 0)[internal]
+rows, cols = cells.T
+q, ref = [], []
+hs_jax = np.zeros(case.shape)
+hs_ref = np.zeros(case.shape)
+for index, step in enumerate(case.snapshots, 1):
+    actual, expected = load_snapshot(run, work, index, step)
+    q.append(actual["qr"][rows, cols])
+    ref.append(expected["qr"][rows, cols])
+    hs_jax = np.maximum(hs_jax, actual["hs"])
+    hs_ref = np.maximum(hs_ref, expected["hs"])
+
+delta = np.abs(np.asarray(q) - np.asarray(ref))
+limit = report["thresholds"]["river_q_max_abs_m3s"]
+assert delta.max() == limit["observed"]
+t, c = np.unravel_index(delta.argmax(), delta.shape)
+over = delta > limit["limit"]
+print("seconds, row, column", case.snapshots[t] * case.dt, rows[c] + 1, cols[c] + 1)
+print("Fortran, JAX, absolute difference", ref[t][c], q[t][c], delta[t, c])
+print("pairs over limit, total pairs", over.sum(), over.size)
+print("distinct cells, distinct times over limit", over.any(axis=0).sum(), over.any(axis=1).sum())
+
+peak = report["thresholds"]["max_hs_absolute_m"]
+diff = np.where(case.slope_index >= 0, hs_jax - hs_ref, 0)
+assert np.abs(diff).max() == peak["observed"]
+for row, col in np.argwhere(np.abs(diff) > peak["limit"]):
+    print("row, column, peak depth difference (JAX - Fortran)", row + 1, col + 1, diff[row, col])
+PY
+```
+
+超過数は最大絶対差の上限を個々のセル・時刻に当てて、差の広がりを見るために集計します。合否は従来どおり、[最大絶対差と RMSE](verification/criteria.md#公式ケース)で判定します。
+
 ## JAX の内部検査
 
 公式の `rectangle` 入力と外部データルートを用意します。派生ケースはコマンドが生成します。
