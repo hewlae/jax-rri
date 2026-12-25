@@ -11,6 +11,7 @@
 | [合成流域](#合成河道付き小流域を原版と比較する)・[乱数入力](#乱数入力を一括で比較する) | 外部データルート、原版ソース、Makefile、Docker |
 | [公式ケース](#新しいjaxfortran比較を行う)・[校正と再生](#固定された校正再生実験) | 合成流域と同じものに加え、対象の公式入力。校正は `rectangle` から生成 |
 | [局所比較](#原版と同じ内部状態から計算する) | 合成流域と同じものに加え、グループによって `rectangle` または `solo30s` 入力 |
+| [実流域の数値感度](#実流域の数値感度を調べる) | `solo30s` の局所比較と同じものと、完了した `local basin` の実行ディレクトリ |
 
 「登録ケース」は `rectangle` など、`rri-verify` が名前で扱える入力条件です。各自の環境で最初から参照値を生成できます。原版や公式入力の[利用条件](distribution.md)を確認してください。追試で利用者が取得する原版と公式入力、および手元で生成するビルドと計算結果は、リポジトリ外のデータルートに置きます。
 
@@ -216,6 +217,19 @@ uv run --locked rri-verify local river
 実行先にある `comparison.json` の `status` が `passed` なら全判定に合格、`failed` なら `result.failures` に不一致があり、`error` なら検査を完了できていません。中断された `running` も合格に含めません。失敗時は実行先の `ifx.log` と個別のビルドログを確認してください。入力・ソースの識別情報と実行環境は同じ JSON に残ります。生成された原版のコピーやバイナリを含むため、実行ディレクトリは公開しないでください。
 
 [水理量の判定](verification/criteria.md#水理量の判定)には、G-minimum、T04-evidence、A-hydraulic で使う量ごとの許容値を記載しています。
+
+### 実流域の数値感度を調べる
+
+[実流域の感度診断](verification/sensitivity.md)は、完了した `rri-verify local basin` の実行ディレクトリを使います。比較が `passed` または `failed` の場合に実行できます。`error` と `running` は対象外です。元の実行と同じ公式 `solo30s` 入力・原版ソースと、Docker の ifx 環境を用意してください。記録済みの状態を使うため、開始状態までの計算を繰り返しません。
+
+初回は `uv run --locked rri-verify local basin` を実行します。不一致で非ゼロ終了した場合も、表示された `Local basin:` の後のパスを確認し、下の `basin_run_dir` に指定します。
+
+```sh
+basin_run_dir="$RRI_DATA_ROOT/verification/local-basin-XXXXXXXX"
+uv run --locked rri-verify sensitivity "$basin_run_dir"
+```
+
+結果は新しい `RRI_DATA_ROOT/verification/local-sensitivity-…/comparison.json` に保存されます。`completed` は診断完了、`error` は診断失敗を表します。診断で追加するファイルは1回あたり約1 GiBです。原版の複製と公式入力を含むため、実行ディレクトリは公開しないでください。診断に合否閾値はなく、既存の17項目の判定は変わりません。
 
 ### 同梱参照値で照合する
 

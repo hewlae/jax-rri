@@ -47,6 +47,8 @@ def main():
     sub.add_argument("--start", type=int, default=0)
     sub = commands.add_parser("local", help="compare internal states against a fresh ifx reference")
     sub.add_argument("probe", choices=PROBES)
+    sub = commands.add_parser("sensitivity", help="measure ifx sensitivity in the A-hydraulic window")
+    sub.add_argument("basin_run", type=Path)
     commands.add_parser("check", help="run numerical and gradient checks")
     sub = commands.add_parser("calibrate", help="run the fixed synthetic calibration experiment")
     sub.add_argument("--target-train", type=Path, required=True)
@@ -64,7 +66,7 @@ def main():
     def case_path(name):
         return prepare(data, name)
 
-    if args.command in ("jax", "check", "compare", "calibrate", "replay"):
+    if args.command in ("jax", "check", "compare", "calibrate", "replay", "sensitivity"):
         from ..runtime import configure_jax
         configure_jax()
 
@@ -102,6 +104,9 @@ def main():
     elif args.command == "local":
         from .local import run
         print(run(data, args.probe))
+    elif args.command == "sensitivity":
+        from .local.sensitivity import run
+        print(run(data, args.basin_run))
     elif args.command == "check":
         from .checks import verify
         print(verify(data))

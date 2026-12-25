@@ -54,15 +54,11 @@ def _write_start(path, shape, slope, river, vr, hs, infiltration, fixed, dt):
         slope_rows.tofile(stream)
 
 
-def prepare(root: Path, source: Path) -> None:
+def prepare_case(seed, source):
     import numpy as np
     from rri.domain import load_case
-    from rri.solver import river_volume
 
-    main = source / "RRI.f90"
-    instrument_main(main, root / "basin-probe.f90")
     official = source.parents[1] / "cases" / "solo30s" / "input"
-    seed = root / "adaptive"
     shutil.copytree(official, seed)
     control = Control(seed)
     for line in (38, 44):
@@ -80,6 +76,16 @@ def prepare(root: Path, source: Path) -> None:
     river = slope[case.graph.river_cell]
     if not np.any(np.all(river[case.graph.river.source] == HOTSPOT, axis=1)):
         raise ValueError("Expected a routed river cell at the Solo 30s hotspot")
+    return case, official, slope, river
+
+
+def prepare(root: Path, source: Path) -> None:
+    import numpy as np
+    from rri.solver import river_volume
+
+    instrument_main(source / "RRI.f90", root / "basin-probe.f90")
+    seed = root / "adaptive"
+    case, official, slope, river = prepare_case(seed, source)
     state = _generate_shared_state(case)
     vr = np.asarray(river_volume(state.hr, case.graph))
     hs, infiltration = np.asarray(state.hs), np.asarray(state.infiltrated)
@@ -102,23 +108,29 @@ def prepare(root: Path, source: Path) -> None:
     })
 
 
-def run_ifx(root: Path, compiled: Path) -> None:
-    root, compiled = root.resolve(), compiled.resolve()
+def compile_probe(root, compiled, flags):
     objects = sorted(path for path in compiled.glob("*.o") if path.name != "RRI.o")
-    flags = ["ifx", "-O3", "-qopenmp"]
     with (root / "basin-ifx.log").open("wb") as log:
         executable = root / "basin-probe"
         subprocess.run([*flags, "-I", compiled, "-c", "basin-probe.f90", "-o", "basin-probe.o"],
                        cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True)
         subprocess.run([*flags, "-o", executable, "basin-probe.o", *objects],
                        cwd=root, stdout=log, stderr=subprocess.STDOUT, check=True)
+    return executable
+
+
+def run_observer(executable, work, observer):
+    with (work / "ifx.log").open("wb") as output:
+        subprocess.run([executable, observer], cwd=work, stdout=output, stderr=subprocess.STDOUT, check=True)
+    if (work / "river-attempts.bin").is_file() != (observer == "record"):
+        raise ValueError(f"Unexpected basin observer output: {work}")
+
+
+def run_ifx(root: Path, compiled: Path) -> None:
+    executable = compile_probe(root.resolve(), compiled.resolve(), ["ifx", "-O3", "-qopenmp"])
     for name in TRIALS:
-        work = root / name
         observer = "quiet" if name == "adaptive-end-only" else "record"
-        with (work / "ifx.log").open("wb") as output:
-            subprocess.run([executable, observer], cwd=work, stdout=output, stderr=subprocess.STDOUT, check=True)
-        if (work / "river-attempts.bin").is_file() != (observer == "record"):
-            raise ValueError(f"Unexpected basin observer output: {name}")
+        run_observer(executable, root / name, observer)
 
 
 def compare(root: Path) -> dict:
