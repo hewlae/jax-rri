@@ -43,7 +43,7 @@ uv run python scripts/visualize_hs.py /path/to/my-case /path/to/my-case/out \
   --gif /path/to/surface.gif
 ```
 
-## 検証・追試
+## 原版 RRI との比較・追試
 
 **原版との一致を確認した範囲は、計算条件と出力量によって異なります。** v0.3.0 の検証対象（`54e1b9b`）では公式 `rectangle` と合成流域108件が全判定に合格しました。ソロ川の360時間計算では、両格子で内部河道水深が基準内に収まり、内部河道流量は基準を超えました。`solo30s` では最大浸水深の最大絶対差と地点の流量・水深の RMSE も基準を超えました。
 
@@ -59,6 +59,6 @@ uv run --locked pytest tests/physics/test_fortran_reference.py
 
 ## 研究向けの利用
 
-通常の `rri run` はRRI形式の計算を行う入口です。利用者が推定問題や最適化を組むための研究向けAPIは後続リリースで設計します。[研究APIの設計方針](docs/design/research-api-direction.md)
+この開発版では、Python から `rri.research` を使って地点の流量・河道水深を取り出し、自作の目的関数を JAX で微分できます。観測期間の終端状態を引き継いで、次の期間を予測することもできます。[研究用 API の使い方と実行例](docs/research.md)を参照してください。v0.3.0 にはこの API は含まれません。
 
-現在の `calibrate` / `replay` は固定した合成観測の検証実験であり、任意の研究課題に使う汎用パラメータ推定APIではありません。実装範囲と検証記録は[ドキュメント一覧](docs/README.md)を参照してください。
+[研究用 API の検証範囲](docs/verification/research.md)では、区間の継続や勾配をどう確認したかを説明します。原版との順計算の一致だけでは、勾配の精度や推定の成否は分かりません。
