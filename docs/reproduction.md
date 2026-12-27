@@ -210,7 +210,7 @@ PY
 uv run --locked rri-verify check
 ```
 
-表示された `verification/run-…/` の `verification.json` を開きます。有限差分との比較は `finite_difference`、刻みの細分化は `refinement_passed` と `coupling_refinement_passed`、再開は `restart` を確認します。原版との比較は含みません。[内部検査の項目と限界](verification/README.md#微分と校正)
+表示された `verification/run-…/` の `verification.json` を開きます。有限差分との比較は `finite_difference`、刻みの細分化は `refinement_passed` と `coupling_refinement_passed`、再開は `restart` を確認します。原版との比較は含みません。[内部検査の項目と限界](verification/research.md#jax-内の検査)
 
 ## 合成河道付き小流域を原版と比較する
 
@@ -391,7 +391,7 @@ uv run --locked rri-verify replay "$RRI_DATA_ROOT/calibration/RUN" \
 
 `ID` と `RUN` はそれぞれの実行で表示された値に置き換えます。`calibrate` が表示するディレクトリの `calibration.json` で `holdout.fortran_input` を確認し、そのディレクトリを `./scripts/ifx --prepared` に渡します。
 
-`replay` が表示する `fortran-replay.json` で、`baseline.normalized_mse` と `fit.normalized_mse` を比較します。`improved` が `false` の場合も処理は正常終了します。[この実験で確認できる範囲](verification/README.md#微分と校正)
+`replay` が表示する `fortran-replay.json` で、`baseline.normalized_mse` と `fit.normalized_mse` を比較します。`improved` が `false` の場合も処理は正常終了します。[この実験で確認できる範囲](verification/research.md#合成観測による粗度推定)
 
 ## 実行記録の保存先
 
