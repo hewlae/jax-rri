@@ -42,25 +42,65 @@ rri-data/
 
 ## 原版と公式入力を配置する
 
-[ICHARMのRRI公式案内](https://www.icharm.pwri.go.jp/icharm/research/rri/index_j.html)から RRI-CUI 1.4.2.7 を取得し、配布物の条件を確認します。例として、展開したGUI ZIPの `RRI-CUI` ディレクトリを `cui` とした場合、`rectangle` の原版と入力を外部ルートへコピーします。
+[ICHARMのRRI公式案内](https://www.icharm.pwri.go.jp/icharm/research/rri/index_j.html)から RRI-CUI 1.4.2.7 を取得し、配布物の条件を確認します。配布条件の詳細は[利用条件](distribution.md)を参照してください。
+
+次の例では原版ソースと3ケースの入力をまとめてコピーします。`cui` を展開した GUI ZIP 内の `RRI-CUI` の絶対パスに変更し、リポジトリのルートで実行してください。既存のファイルが混ざるとケース ID が変わるため、新しいデータルートを使い、`RRI_UPSTREAM_ROOT` は未設定にします。コピー先の `upstream/cui-1.4.2.7` が既に存在すると処理が止まります。`rectangle` だけを試す場合は、下の `for name in rectangle solo15s solo30s; do` を `for name in rectangle; do` に変更できます。
+
+各ケースで使うのは `RRI_Input.txt`、`location.txt`、`rain/rain.dat` と次の地形3ファイルの計6件です。`solo15s` は設定に合わせてコピー先で2件の名前を変えます。標高が変わるため `demAdjust2` は実行せず、配布時の内容をそのまま使います。
+
+| ケース | 配布物の `topo/` からコピーするファイル | コピー先での変更 |
+| --- | --- | --- |
+| `rectangle` | `acc.txt`、`adem.txt`、`adir.txt` | なし |
+| `solo15s` | `acc.txt`、`dem.txt`、`dir.txt` | `dem.txt` → `adem.txt`、`dir.txt` → `adir.txt` |
+| `solo30s` | `acc_mod.txt`、`adem.txt`、`dir_mod.txt` | なし |
 
 ```bash
 cui=/path/to/extracted/RRI_1_4_2_7_GUI_Beta/RRI-CUI
-mkdir -p "$RRI_DATA_ROOT/upstream/cui-1.4.2.7/cases/rectangle/input"
-mkdir -p "$RRI_DATA_ROOT/upstream/cui-1.4.2.7/source"
-cp -R "$cui/source/1.4.2.7" "$RRI_DATA_ROOT/upstream/cui-1.4.2.7/source/"
-cp "$cui/source/Makefile_1_4_2_7" "$RRI_DATA_ROOT/upstream/cui-1.4.2.7/source/"
-cp "$cui/Project/rectangle/RRI_Input.txt" "$cui/Project/rectangle/location.txt" \
-  "$RRI_DATA_ROOT/upstream/cui-1.4.2.7/cases/rectangle/input/"
-cp -R "$cui/Project/rectangle/rain" "$cui/Project/rectangle/topo" \
-  "$RRI_DATA_ROOT/upstream/cui-1.4.2.7/cases/rectangle/input/"
+(
+  set -eu
+  unset RRI_UPSTREAM_ROOT
+  upstream="${RRI_DATA_ROOT:?}/upstream/cui-1.4.2.7"
+  mkdir -p "$RRI_DATA_ROOT/upstream"
+  mkdir "$upstream"
+  mkdir "$upstream/source"
+  cp -R "$cui/source/1.4.2.7" "$upstream/source/"
+  cp "$cui/source/Makefile_1_4_2_7" "$upstream/source/"
+
+  for name in rectangle solo15s solo30s; do
+    src="$cui/Project/$name"
+    dst="$upstream/cases/$name/input"
+    mkdir -p "$upstream/cases/$name"
+    mkdir "$dst"
+    mkdir "$dst/rain" "$dst/topo"
+    cp "$src/RRI_Input.txt" "$src/location.txt" "$dst/"
+    cp "$src/rain/rain.dat" "$dst/rain/"
+    case "$name" in
+      rectangle) cp "$src/topo/acc.txt" "$src/topo/adem.txt" "$src/topo/adir.txt" "$dst/topo/" ;;
+      solo15s)
+        cp "$src/topo/acc.txt" "$dst/topo/"
+        cp "$src/topo/dem.txt" "$dst/topo/adem.txt"
+        cp "$src/topo/dir.txt" "$dst/topo/adir.txt"
+        ;;
+      solo30s) cp "$src/topo/acc_mod.txt" "$src/topo/adem.txt" "$src/topo/dir_mod.txt" "$dst/topo/" ;;
+    esac
+    uv run --locked rri-verify prepare "$name"
+  done
+)
 ```
 
-他の登録ケースも同じように必要な入力を配置します。配布条件は[利用条件](distribution.md)を参照してください。独自の配置を使う場合は `RRI_UPSTREAM_ROOT` に `source/` と `cases/` を含む既存ディレクトリの絶対パスを設定できます。
+`prepare` が表示するパスの末尾を下表と照合してください。ID が異なる場合は計算前に、余分なファイルや改行変換の有無、コピー元とファイル名を確認してください。
+
+| ケース | 期待する ID |
+| --- | --- |
+| `rectangle` | `47a8a1ec9e70a481` |
+| `solo15s` | `487eb4600f31459e` |
+| `solo30s` | `f5e8f559599feb5b` |
+
+独自の配置を使う場合は `RRI_UPSTREAM_ROOT` に `source/` と `cases/` を含む既存ディレクトリの絶対パスを設定できます。
 
 ## 新しいJAX/Fortran比較を行う
 
-リポジトリのルートで、まずJAX側の準備と計算を行います。
+リポジトリのルートで JAX の計算を行います。上の手順で `prepare` が済んでいれば、最初のコマンドは省略できます。
 
 ```bash
 uv run --locked rri-verify prepare rectangle
@@ -107,7 +147,7 @@ uv run --locked python -m rri.verification prepare rectangle
 
 ### Solo 川の全期間比較
 
-`rectangle` の例で、公式入力のコピー元・コピー先、ケース名、実行パスを `solo30s` または `solo15s` に置き換えます。原版ソースと Docker イメージは共通です。各ケースの `input/` には `RRI_Input.txt`、`location.txt`、`rain/`、`topo/` を置きます。
+[公式入力の配置と ID の確認](#原版と公式入力を配置する)を済ませ、上の `rectangle` の計算・比較コマンドでケース名と実行パスを `solo30s` または `solo15s` に置き換えます。原版ソースと Docker イメージは共通です。
 
 どちらも360時間の計算です。原版の実行には長時間かかるため、まず1ケースずつ実行してください。既存の参照を再利用するときは、対応する Fortran 実行ディレクトリを `compare` の第2引数に指定します。完了状態と入力ハッシュの一致を確認するほか、`run.json` で原版の版とビルド条件を確認してください。[全期間の比較結果](verification/README.md#solo-川の全期間比較)
 
@@ -261,7 +301,7 @@ uv run --locked rri-verify local river
 | `linked` | [T04-evidence 降雨から排水までの連成](verification/linked.md) | `rectangle` |
 | `basin` | [A-hydraulic 実流域の河道網](verification/basin.md) | `solo30s` |
 
-8グループで17項目です。上の例の `river` を表のグループ名に置き換えて個別に実行します。初めての場合は原版ソースだけで動く `river` から始めてください。`basin` は共通状態を作るため JAX で先に2,137ステップ進めるので時間がかかります。`solo30s` の配置は[公式入力の手順](#原版と公式入力を配置する)にあるコピー元とコピー先の `rectangle` をともに `solo30s` に置き換えます。入力用ディレクトリには指定した4点だけを置き、出力用の `out/` は含めません。
+8グループで17項目です。上の例の `river` を表のグループ名に置き換えて個別に実行します。初めての場合は原版ソースだけで動く `river` から始めてください。`basin` は共通状態を作るため JAX で先に2,137ステップ進めるので時間がかかります。[公式入力の配置手順](#原版と公式入力を配置する)で `solo30s` の6ファイルを用意し、ケース ID を確認してください。
 
 各実行は `RRI_DATA_ROOT/verification/local-グループ名-…/` に入力を作り、Docker で原版に内部値の記録処理を加えた参照計算を実行します。原版の配布ファイルは書き換えません。未変更の原版のコンパイル結果だけを、ソース・コンパイラ・フラグ・イメージが一致する場合に再利用します。保存済みの参照出力は不要です。
 

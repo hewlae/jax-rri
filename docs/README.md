@@ -7,7 +7,7 @@
 | どこまで原版と一致したか、何が未確認かを知る | [計算範囲・検証目的と版別の結果](verification/README.md)・[比較指標と判定基準](verification/criteria.md) |
 | 原版との比較や JAX の検査を自分で実行する | [検証・追試手順](reproduction.md)・[入出力の検査](verification/native-io.md) |
 | 利用・配布条件を確認する | [利用条件](distribution.md) |
-| 各版の公開時点の結果を確認する | [v0.2](release/v0.2-release-notes.md)・[v0.1](release/v0.1-release-notes.md) |
+| 各版の公開時点の結果を確認する | [v0.3](release/v0.3-release-notes.md)・[v0.2](release/v0.2-release-notes.md)・[v0.1](release/v0.1-release-notes.md) |
 
 ## 設計方針
 

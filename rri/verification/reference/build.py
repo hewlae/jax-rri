@@ -11,19 +11,16 @@ from ...casefiles import fingerprint, inventory, sha256_file, write_json
 from ...paths import upstream_root
 
 VERSION = "1.4.2.7"
-COMPILER_FLAGS = {
-    "ifx": "-O3 -qopenmp",
-    "gfortran": "-O3 -fopenmp -fallow-argument-mismatch -ffp-contract=off -ffree-line-length-none",
-}
+COMPILER_FLAGS = {"ifx": "-O3 -qopenmp"}
 BINARY = "0_rri_1_4_2_7_Linux"
 
 
-def build(data, compiler_name="ifx"):
+def build(data):
     source = upstream_root(data) / "source"
     if not (source / VERSION).is_dir() or not (source / "Makefile_1_4_2_7").is_file():
         raise FileNotFoundError(f"Missing RRI-CUI source or Makefile: {source}")
-    flags = COMPILER_FLAGS[compiler_name]
-    compiler = subprocess.check_output([compiler_name, "--version"], text=True).splitlines()[0]
+    flags = COMPILER_FLAGS["ifx"]
+    compiler = subprocess.check_output(["ifx", "--version"], text=True).splitlines()[0]
     metadata = {
         "source_version": VERSION, "source_sha256": fingerprint(inventory(source)),
         "compiler": compiler, "flags": flags, "architecture": platform.machine(),
@@ -39,7 +36,7 @@ def build(data, compiler_name="ifx"):
         shutil.copytree(source / VERSION, sources)
         with (stage / "build.log").open("wb") as log:
             subprocess.run(
-                ["make", "-f", str(source / "Makefile_1_4_2_7"), f"F90={compiler_name}", f"FFLAGS={flags}"],
+                ["make", "-f", str(source / "Makefile_1_4_2_7"), "F90=ifx", f"FFLAGS={flags}"],
                 cwd=sources, stdout=log, stderr=subprocess.STDOUT, check=True,
             )
         (sources / BINARY).rename(stage / BINARY)
