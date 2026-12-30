@@ -33,7 +33,7 @@ include = [
     "/.gitignore", "/docker/Dockerfile.intel",
     "/docs/README.md", "/docs/distribution.md", "/docs/model.md",
     "/docs/output-formats.md", "/docs/reproduction.md", "/docs/research.md",
-    "/examples/research_window.py",
+    "/examples/research_window.py", "/examples/research_analysis.py",
     "/docs/design/reproducibility.md", "/docs/verification",
     "/docs/design/execution-verification.md", "/docs/design/research-api-direction.md",
     "/docs/release/v0.1-release-notes.md", "/docs/release/v0.2-release-notes.md",
