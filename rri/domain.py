@@ -84,6 +84,8 @@ class Case:
     land: np.ndarray
     gauge_names: tuple
     gauge_river: np.ndarray
+    # D8 destinations in active-cell order. Not the diffusive routing graph.
+    d8_downstream: np.ndarray | None = None
 
 
 def hubeny(x1, y1, x2, y2):
@@ -276,7 +278,8 @@ def load_case(root, *, input_file=None, allow_external=False, input_files=None):
     if river_dt <= 0:
         raise ValueError("Initial river step must be positive")
     return Case(graph, params, forcing, Initial(hs, hr, ff), dt, river_dt, steps,
-                snapshots, shape, slope_index, land, tuple(gauge_names), np.asarray(gauges, dtype=np.int32))
+                snapshots, shape, slope_index, land, tuple(gauge_names), np.asarray(gauges, dtype=np.int32),
+                d8_downstream=np.where(outlet, -1, downstream))
 
 
 def validate_parameters(p):
