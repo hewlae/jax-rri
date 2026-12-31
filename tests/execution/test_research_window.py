@@ -1,6 +1,9 @@
 """Exercise the research interface with a generated basin and no external files."""
 
 from dataclasses import replace
+import os
+import subprocess
+import sys
 
 import jax
 import jax.numpy as jnp
@@ -10,8 +13,14 @@ import pytest
 from rri.domain import load_case
 from rri.execution import solve_small
 from rri.research import prepare
+from rri.runtime import configure_jax
 from rri.solver import Settings
 from rri.verification.cases.synthetic import write_coupled_basin
+
+
+@pytest.fixture(autouse=True)
+def cpu_x64():
+    configure_jax()
 
 
 @pytest.fixture
@@ -19,56 +28,86 @@ def control(tmp_path):
     return write_coupled_basin(tmp_path)
 
 
+def test_prepare_rejects_single_precision_without_changing_jax(control):
+    program = """
+import sys
+import jax
+
+assert not jax.config.jax_enable_x64 and jax.config.jax_platforms == "cpu"
+from rri.research import prepare
+
+try:
+    prepare(sys.argv[1])
+except RuntimeError as error:
+    assert "JAX_ENABLE_X64" in str(error) and "JAX_PLATFORMS" in str(error)
+else:
+    raise AssertionError("prepare accepted single precision")
+assert not jax.config.jax_enable_x64 and jax.config.jax_platforms == "cpu"
+"""
+    env = dict(os.environ, JAX_ENABLE_X64="0", JAX_PLATFORMS="cpu")
+    subprocess.run([sys.executable, "-c", program, str(control)], env=env, check=True)
+
+
 def test_restart_matches_continuous_run_with_changed_inputs(control):
     case = load_case(control.parent)
     model = prepare(control, gauges=["downstream", "upstream"], limit=16)
     assert model.gauge_names == ("downstream", "upstream")
     np.testing.assert_array_equal(model.rain_times, case.forcing.times)
-    rain = model.rain * 1.5
-    depth = model.river_depth * 0.8
-    start = model.start(slope_factor=1.2, rain=rain, river_depth=depth)
-    assert start.next_step == 0
-    assert start.state.initial_storage < model.start().state.initial_storage
-    first = model.run(start, 4)
+    u = model.default_inputs
+    rain = u.rain * 1.5
+    depth = model.initial_river_depth * 0.8
+    trial = u.replace(slope_n=u.slope_n * 1.2, rain=rain, ksv=u.ksv * 1.1)
+    start = model.start(river_depth=depth)
+    assert start.step == 0
+    assert start.storage_reference < model.start().storage_reference
+    first = model.run(start, trial, steps=4)
     first.check()
-    assert first.end.next_step == 4
-    last = jax.jit(lambda restart: model.run(restart, model.steps))(first.end)
+    assert first.end.step == 4
+    last = jax.jit(lambda restart: model.run(restart, trial, steps=model.steps - 4))(first.end)
     last.check()
-    assert last.end.next_step == model.steps
+    assert last.end.step == model.steps
+    overrun = model.run(last.end, trial, steps=1)
+    with pytest.raises(ArithmeticError, match="interval outside forcing horizon"):
+        overrun.check()
+    assert overrun.end.step == model.steps
     np.testing.assert_array_equal(first.time_seconds, [300, 600, 900, 1200])
     np.testing.assert_array_equal(last.time_seconds, np.arange(5, 25) * model.dt)
 
     changed = replace(case, initial=case.initial._replace(river=depth),
                       forcing=case.forcing._replace(rain=rain),
-                      params=case.params._replace(slope_n=case.params.slope_n * 1.2))
+                      params=case.params._replace(slope_n=case.params.slope_n * 1.2, ksv=case.params.ksv * 1.1))
     state, obs = solve_small(changed, Settings(case.dt, case.river_dt, limit=16))
-    for actual, expected in zip(last.end.state, state, strict=True):
+    for actual, expected in zip(last.end._core, state, strict=True):
         np.testing.assert_allclose(actual, expected, rtol=5e-12, atol=1e-12)
-    for key, expected in (("stage", obs.stage[:, ::-1]), ("discharge", obs.discharge[:, ::-1]),
-                          ("storage", obs.storage)):
+    for key, expected in (("gauge_depth", obs.stage[:, ::-1]), ("discharge", obs.discharge[:, ::-1])):
         joined = np.concatenate((getattr(first, key), getattr(last, key)))
         np.testing.assert_allclose(joined, expected, rtol=5e-12, atol=1e-12)
-    np.testing.assert_array_equal(model.start().rain, case.forcing.rain)
-    np.testing.assert_array_equal(model.start().state.hr, case.initial.river)
+    for i, (head, tail) in enumerate(zip(first.balance, last.balance, strict=True)):
+        np.testing.assert_allclose(np.concatenate((head, tail)), obs.storage[:, i], rtol=5e-12, atol=1e-12)
+    np.testing.assert_array_equal(model.default_inputs.rain, case.forcing.rain)
+    np.testing.assert_array_equal(model.default_inputs.ksv, case.params.ksv)
+    np.testing.assert_array_equal(model.start().river_depth, case.initial.river)
 
 
 def test_jitted_objective_and_derivatives(control):
     model = prepare(load_case(control.parent), gauges=["downstream"], limit=16)
+    u = model.default_inputs
 
-    def loss(x, adjoint=False):
+    def loss(x, reverse=False):
         # Frame zero marks the start time and must not contribute any rainfall.
-        rain = (model.rain * x[2]).at[0].set(0.01)
-        start = model.start(slope_factor=x[0], river_depth=model.river_depth * x[1], rain=rain)
-        window = model.run(start, 4, adjoint=adjoint)
-        assert window.discharge.shape == window.stage.shape == (4, 1)
-        return jnp.mean((window.discharge / 0.1)**2 + (window.stage / 0.1)**2), window
+        rain = (u.rain * x[2]).at[0].set(0.01)
+        start = model.start(river_depth=model.initial_river_depth * x[1])
+        trial = u.replace(slope_n=u.slope_n * x[0], rain=rain, ksv=u.ksv * x[3])
+        window = model.with_settings(enable_reverse=reverse).run(start, trial, steps=4)
+        assert window.discharge.shape == window.gauge_depth.shape == (4, 1)
+        return jnp.mean((window.discharge / 0.1)**2 + (window.gauge_depth / 0.1)**2), window
 
-    x = jnp.array([1.0, 0.8, 1.0])
+    x = jnp.array([1.0, 0.8, 1.0, 1.0])
     differentiate = jax.jit(jax.value_and_grad(lambda z: loss(z, True), has_aux=True))
     (value, window), grad = differentiate(x)
     window.check(value, grad)
     # 8 mm/h over 8 cells of 100 m by 100 m for 20 minutes.
-    np.testing.assert_allclose(window.end.state.rain, 0.008 * 80000 / 3, rtol=1e-12)
+    np.testing.assert_allclose(window.balance.rain[-1], 0.008 * 80000 / 3, rtol=1e-12)
     assert (np.abs(grad) > 1e-6).all()
     for direction, derivative in zip(jnp.eye(len(x)), grad, strict=True):
         primal, tangent, normal = jax.jvp(loss, (x,), (direction,), has_aux=True)
@@ -85,21 +124,48 @@ def test_jitted_objective_and_derivatives(control):
 
 
 def test_failed_runs_are_invalid_even_with_finite_loss(control):
-    model = prepare(control, limit=1)
-    failed = model.run(model.start(), 1)
-    assert not failed.end.ok
-    assert np.isnan(failed.discharge).all() and np.isnan(failed.stage).all()
-    with pytest.raises(ArithmeticError, match="exhausted"):
-        failed.check(0.0)
-
     model = prepare(control, limit=16)
-    # Even a bad frame outside this window must invalidate the trial.
-    rain = model.rain.at[-1, 0].set(jnp.nan)
-    invalid = model.run(model.start(rain=rain), 1)
-    assert not invalid.end.ok
-    assert not model.run(invalid.end, 2).end.ok
-    with pytest.raises(ArithmeticError, match="Invalid"):
-        invalid.check(0.0)
+    u = model.default_inputs
+    first = model.run(model.start(), u, steps=1)
+    first.check()
+    failed = model.with_settings(limit=1).run(first.end, u, steps=2)
+    assert not failed.status.ok and failed.end.step == 1
+    for series in (failed.discharge, failed.gauge_depth, *failed.balance):
+        assert np.isnan(series).all()
+    np.testing.assert_array_equal(failed.time_seconds, [-1, -1])
+    for actual, expected in zip(failed.end._core, first.end._core, strict=True):
+        np.testing.assert_array_equal(actual, expected)
+    resumed = model.run(model.new_period(failed.end), u, steps=1)
+    for trial in (failed, resumed):
+        with pytest.raises(ArithmeticError, match="attempt limit"):
+            trial.check(0.0)
+    model.run(first.end, u, steps=1).check()
+
+
+def test_batched_failures_are_local_and_survive_continuation(control):
+    model = prepare(control, limit=16)
+    u = model.default_inputs
+
+    def member(factor, future):
+        # Even a bad rain frame beyond this window invalidates the trial.
+        inputs = u.replace(slope_n=u.slope_n * factor, rain=u.rain.at[-1, 0].set(future))
+        return model.run(model.start(), inputs, steps=1)
+
+    batch = jax.jit(jax.vmap(member))
+    healthy = batch(jnp.array([1., 0.8, 1.2]), jnp.zeros(3))
+    healthy.check(healthy.discharge)
+    mixed = batch(jnp.array([1., 0., 1.]), jnp.array([0., 0., jnp.nan]))
+    np.testing.assert_array_equal(mixed.discharge[0], healthy.discharge[0])
+    np.testing.assert_array_equal(mixed.status.ok, [True, False, False])
+    np.testing.assert_array_equal(mixed.end.step, [1, 0, 0])
+    jax.tree.map(lambda x: x[0], mixed).check()
+    with pytest.raises(ArithmeticError, match=r"\[1\].*slope_n.*\[2\].*rain"):
+        mixed.check(0.0)
+    advanced = jax.vmap(lambda s: model.run(s, u, steps=1))(mixed.end)
+    np.testing.assert_array_equal(advanced.status.code, mixed.status.code)
+    np.testing.assert_array_equal(advanced.end.step, [2, 0, 0])
+    with pytest.raises(ArithmeticError, match="invalid input"):
+        advanced.check(0.0)
 
 
 def test_reject_invalid_gauges_inputs_and_windows(control):
@@ -115,18 +181,26 @@ def test_reject_invalid_gauges_inputs_and_windows(control):
     with pytest.raises(ValueError, match="limit"):
         prepare(case, limit=0)
     model = prepare(case)
-    for key in ("slope_factor", "river_depth", "rain"):
+    u = model.default_inputs
+    for key in ("slope_n", "ksv", "rain"):
         with pytest.raises(ValueError, match=key):
-            model.start(**{key: [1.0]})
-    assert not model.start(slope_factor=0).ok
-    assert not model.start(river_depth=-model.river_depth).ok
-    assert not model.start(rain=-model.rain).ok
+            u.replace(**{key: [1.0]})
+    with pytest.raises(ValueError, match="river_depth"):
+        model.start(river_depth=[1.0])
+    assert not model.start(river_depth=-model.initial_river_depth).status.ok
     start = model.start()
-    for stop in (-1, 0, 25, 1.5, True):
+    for steps in (-1, 0, 25, 1.5, True):
         with pytest.raises(ValueError, match="steps"):
-            model.run(start, stop)
-    with pytest.raises(ValueError, match="different"):
-        prepare(case).run(start, 1)
+            model.run(start, u, steps=steps)
+    other = prepare(case)
+    with pytest.raises(ValueError):
+        other.run(start, other.default_inputs, steps=1)
+    for bad in (0, -1, np.nan, np.inf):
+        assert not model.run(start, u.replace(slope_n=u.slope_n * bad), steps=1).status.ok
+    assert not model.run(start, u.replace(rain=-u.rain), steps=1).status.ok
+    invalid_time = model.run(replace(start, step=jnp.int32(-1)), u, steps=1)
+    with pytest.raises(ArithmeticError, match="interval outside forcing horizon"):
+        invalid_time.check()
 
 
 def test_preparation_is_independent_of_later_case_edits(control):
@@ -136,7 +210,7 @@ def test_preparation_is_independent_of_later_case_edits(control):
     case.initial.river[:] = 0
     case.forcing.rain[:] = 0
     case.steps = 1
-    assert model.river_depth.max() > 0 and model.rain.max() > 0
+    assert model.initial_river_depth.max() > 0 and model.default_inputs.rain.max() > 0
     assert model.steps == 24
 
 
@@ -145,23 +219,31 @@ def test_control_file_can_reference_shared_rain(tmp_path):
     (control.parent / "rain.txt").rename(tmp_path / "rain.txt")
     control.write_text(control.read_text().replace("rain.txt", "../rain.txt"))
     model = prepare(control, gauges="downstream")
-    assert model.rain.max() > 0
-    assert isinstance(model.start().state.hs, jax.Array)
+    assert model.default_inputs.rain.max() > 0
+    assert isinstance(model.start().slope_depth, jax.Array)
 
 
 def test_initial_depth_sensitivity_crosses_window_boundary(control):
     model = prepare(control, gauges="downstream", limit=16)
+    u = model.default_inputs
 
     def forecast(scale, *, split):
-        start = model.start(river_depth=model.river_depth * scale)
+        start = model.start(river_depth=model.initial_river_depth * scale)
         if split:
-            start = model.run(start, 4).end
-        result = model.run(start, 8)
-        return result.stage[-1, 0], result
+            def advance(state, _):
+                window = model.run(state, u, steps=4)
+                return window.end, (window.gauge_depth[-1, 0], window.status)
+
+            end, (depths, status) = jax.lax.scan(advance, start, None, length=2)
+            return depths[-1], (end, status)
+        result = model.run(start, u, steps=8)
+        return result.gauge_depth[-1, 0], (result.end, result.status)
 
     value, tangent, full = jax.jvp(lambda x: forecast(x, split=False), (1.,), (1.,), has_aux=True)
-    full.check(value, tangent)
+    full[1].check(value, tangent)
     assert abs(tangent) > 1e-9
     output, derivative, tail = jax.jvp(lambda x: forecast(x, split=True), (1.,), (1.,), has_aux=True)
-    tail.check(output, derivative)
+    tail[1].check(output, derivative)
+    assert tail[0].step == full[0].step == 8
+    np.testing.assert_allclose(tail[0].river_depth, full[0].river_depth, rtol=1e-9, atol=1e-12)
     np.testing.assert_allclose([output, derivative], [value, tangent], rtol=1e-9, atol=1e-12)

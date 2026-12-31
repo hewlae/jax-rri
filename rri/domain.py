@@ -246,9 +246,9 @@ def load_case(root, *, input_file=None, allow_external=False, input_files=None):
         forcing.append(mapped)
         if time >= steps * dt:
             break
-    if len(times) < 2 or times[0] != 0 or times[-1] < steps * dt or np.any(np.diff(times) <= 0):
-        raise ValueError("Rainfall timestamps do not cover the simulation horizon")
-    forcing = Forcing(np.asarray(times), np.asarray(forcing))
+    times = np.asarray(times)
+    validate_rain_times(times, steps * dt)
+    forcing = Forcing(times, np.asarray(forcing))
 
     hs_flag, hr_flag, hg_flag, ff_flag = control.values(51)
     if hg_flag:
@@ -280,6 +280,14 @@ def load_case(root, *, input_file=None, allow_external=False, input_files=None):
     return Case(graph, params, forcing, Initial(hs, hr, ff), dt, river_dt, steps,
                 snapshots, shape, slope_index, land, tuple(gauge_names), np.asarray(gauges, dtype=np.int32),
                 d8_downstream=np.where(outlet, -1, downstream))
+
+
+def validate_rain_times(times, horizon):
+    """The solver selects a frame by its ending time and must never extrapolate."""
+    if (times.ndim != 1 or times.size < 2 or times.dtype.kind not in "iuf"
+            or not np.isfinite(times).all() or times[0] != 0 or times[-1] < horizon
+            or np.any(times[1:] <= times[:-1])):
+        raise ValueError("Rainfall timestamps do not cover the simulation horizon")
 
 
 def validate_parameters(p):
