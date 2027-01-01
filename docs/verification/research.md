@@ -10,6 +10,8 @@
 uv run --locked pytest -q tests/execution/test_research_*.py tests/execution/test_observation_gradients.py
 ```
 
+[文書の試験](../../tests/execution/test_research_docs.py)では、[最初の計算](../research.md)の表示を照合し、[目的別の手順](../research/how-to.md)を共通の準備から個別に実行します。[リファレンス](../research/reference.md)の公開名・属性名・呼び出し方は Python の定義と照合します。計算値や微分の検査には以下の試験を使います。
+
 ### 区間計算の API
 
 [区間計算の回帰試験](../../tests/execution/test_research_window.py)は8セルの合成流域を使います。外部刻みは300秒です。
