@@ -498,13 +498,16 @@ class Model:
             and storage_reference. On failure, the old boundary carries the
             failure status.
         jax.Array
-            Scalar volume change (m³), positive for additions, NaN on failure.
+            Scalar volume change (m³) from the depth increments across all
+            reaches. Positive for additions, NaN on failure.
         """
         code = self._check_state(state)
         h, invalid = self._depth(river_depth, state.step)
         graph = self._case.graph
         volume = solver.river_volume(h, graph)
-        delta = jnp.sum(volume - solver.river_volume(state.river_depth, graph))
+        # Rectangular reaches have fixed area. Subtract depths first so that
+        # rounding two large volumes cannot erase a small signed correction.
+        delta = jnp.sum(solver.river_volume(h - state.river_depth, graph))
         total = state.adjustment_volume + delta
         reference = state.storage_reference + delta
         code |= invalid | _flag(~_finite((jnp.sum(volume), reference, total)), _NONFINITE)

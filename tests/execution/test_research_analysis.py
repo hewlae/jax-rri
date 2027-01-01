@@ -82,6 +82,35 @@ def test_new_period_keeps_absolute_rain_clock_and_physical_state(model):
     np.testing.assert_array_equal(end.river_depth[2], warm.gauge_depth[-1, 0])
 
 
+@pytest.mark.parametrize("compiled", [False, True])
+def test_small_depth_adjustments_preserve_volume_and_derivative(model, compiled):
+    start = model.start()
+    base = float(start.river_depth[1])
+    area = 100.0 * 5.0  # Rectangular reach, m².
+
+    def adjust(depth):
+        h = start.river_depth.at[1].set(depth)
+        updated, delta = model.adjust_river_depth(start, river_depth=h)
+        return delta, updated.status
+
+    evaluate = jax.value_and_grad(adjust, has_aux=True)
+    if compiled:
+        evaluate = jax.jit(evaluate)
+    for depth in (base, np.nextafter(base, 0.0), np.nextafter(base, np.inf)):
+        (delta, status), derivative = evaluate(jnp.float64(depth))
+        status.check(delta, derivative)
+        np.testing.assert_allclose(delta, (depth - base) * area, rtol=1e-14, atol=0)
+        np.testing.assert_allclose(derivative, area, rtol=1e-14)
+
+    # An identity update has zero volume but nonzero sensitivity to a change.
+    forward = jax.jit(adjust) if compiled else adjust
+    delta, tangent, status = jax.jvp(
+        forward, (jnp.float64(base),), (jnp.float64(1.0),), has_aux=True)
+    status.check(delta, tangent)
+    assert delta == 0
+    np.testing.assert_allclose(tangent, area, rtol=1e-14)
+
+
 def test_signed_adjustments_preserve_balance(model):
     u = model.default_inputs
     first = model.run(model.start(), u, steps=2)
