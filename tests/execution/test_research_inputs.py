@@ -106,6 +106,8 @@ def test_grid_location_without_a_gauge_file(tmp_path):
         assert m.gauge_names == () and m.gauge_cells.shape == (0, 2)
         assert result.gauge_depth.shape == result.discharge.shape == (2, 0)
         assert result.end.river_depth.shape == ((4,) if threshold == "1" else (0,))
+        assert result.end.max_river_attempts == (10 if threshold == "1" else 0)
+        assert result.end.max_slope_attempts == 1
         assert result.end.slope_depth.shape == (8,)
         assert result.balance.storage.shape == (2,)
 
@@ -201,7 +203,8 @@ def test_input_ownership_and_validation(case):
     outlet_depth = np.array(end.river_depth)
     outlet_depth[np.asarray(model.river_outlet)] = 0.1
     model.start(river_depth=outlet_depth).check()
-    for depth in (-np.ones_like(outlet_depth), outlet_depth, np.full_like(outlet_depth, np.nan)):
+    overflow = end.river_depth.at[1].set(np.finfo(np.float64).max)
+    for depth in (-np.ones_like(outlet_depth), outlet_depth, np.full_like(outlet_depth, np.nan), overflow):
         invalid, delta = model.adjust_river_depth(end, river_depth=depth)
         assert not invalid.status.ok and np.isnan(delta)
         np.testing.assert_array_equal(invalid.river_depth, end.river_depth)

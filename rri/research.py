@@ -2,6 +2,7 @@
 
 Prepare once outside JAX transformations. Only the state crosses time boundaries.
 Pass the physical inputs explicitly when continuing or branching a simulation.
+See docs/research.md for a first run and docs/research/reference.md for the API.
 """
 
 from collections.abc import Mapping
@@ -61,16 +62,37 @@ def _state_flags(core):
 
 
 class Status(NamedTuple):
-    """Small auxiliary result for transformed computations, one code per trial."""
+    """Trial diagnostics carried through JAX transformations.
+
+    Attributes
+    ----------
+    code : jax.Array
+        Scalar integer per trial. Zero indicates success. Use check() on the
+        host to report failure reasons after a transformed computation.
+    """
 
     code: jax.Array
 
     @property
     def ok(self):
+        """Boolean success mask with the same shape as code."""
         return self.code == 0
 
     def check(self, *values):
-        """On the host, reject failed trials and nonfinite objectives or derivatives."""
+        """Check all trials on the host after leaving JAX transformations.
+
+        Parameters
+        ----------
+        *values : array_like or pytree
+            Optional objectives or derivatives to check for finiteness.
+
+        Raises
+        ------
+        ValueError
+            If the batch is empty.
+        ArithmeticError
+            If any trial failed or a supplied value has a nonfinite leaf entry.
+        """
         code = np.asarray(self.code)
         if not code.size:
             raise ValueError("No members to check")
@@ -88,7 +110,17 @@ class Status(NamedTuple):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class Inputs:
-    """Slope Manning n, vertical conductivity (m/s) and frame × cell rain (m/s)."""
+    """Physical inputs available from Model.default_inputs.
+
+    Attributes
+    ----------
+    slope_n : jax.Array
+        Positive Manning roughness (s/m^(1/3)) per active slope cell.
+    ksv : jax.Array
+        Vertical conductivity (m/s) per active slope cell.
+    rain : jax.Array
+        Rain rate (m/s) of shape (frames, active slope cells).
+    """
 
     slope_n: jax.Array
     ksv: jax.Array
@@ -96,7 +128,21 @@ class Inputs:
     _owner: object = field(metadata={"static": True}, repr=False)
 
     def replace(self, **changes) -> "Inputs":
-        """Replace any of slope_n, ksv and rain without changing the grid or clock."""
+        """Return a copy with selected fields replaced.
+
+        Parameters
+        ----------
+        **changes : array_like
+            Supply slope_n, ksv or rain in the original shape and cell order.
+            All values must be finite. Roughness must be positive, rain and
+            conductivity nonnegative. Preserve the zero locations of ksv.
+
+        Returns
+        -------
+        Inputs
+            Updated inputs. Real arrays are checked for shape and converted
+            to float64 here. Model.run reports value errors through its status.
+        """
         unknown = set(changes) - {"slope_n", "ksv", "rain"}
         if unknown:
             raise ValueError(f"Unknown input: {', '.join(sorted(unknown))}")
@@ -123,7 +169,17 @@ def _prepare_inputs(inputs, defaults):
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True, eq=False)
 class State:
-    """Physical state after `step` outer steps. Depths are in m and volumes in m³."""
+    """Simulation boundary returned by Model.start or a subsequent operation.
+
+    Attributes
+    ----------
+    step : jax.Array
+        Scalar count of completed outer steps since the case began.
+    status : Status
+        Cumulative trial status. Failures persist across period boundaries.
+    adjustment_volume : jax.Array
+        Net external water added by depth adjustments this period (m³).
+    """
 
     step: jax.Array
     status: Status
@@ -133,25 +189,43 @@ class State:
 
     @property
     def river_depth(self):
-        """Depth above the bed in river-cell order."""
+        """Depth above the bed (m) in river-cell order."""
         return self._core.hr
 
     @property
     def slope_depth(self):
-        """Equivalent water depth in active slope-cell order."""
+        """Equivalent water depth (m) in active slope-cell order."""
         return self._core.hs
 
     @property
     def infiltrated(self):
-        """Accumulated infiltration in active slope-cell order."""
+        """Accumulated infiltration depth (m) in active slope-cell order."""
         return self._core.infiltrated
 
     @property
+    def max_river_attempts(self):
+        """Peak river attempts in one outer step this period, including retries.
+
+        Zero before the first step or when the domain has no river cells.
+        Failed intervals retain the starting value.
+        """
+        return self._core.max_river_attempts
+
+    @property
+    def max_slope_attempts(self):
+        """Peak slope attempts in one outer step this period, including retries.
+
+        Zero before the first step. Failed intervals retain the starting value.
+        """
+        return self._core.max_slope_attempts
+
+    @property
     def storage_reference(self):
-        """Opening storage for the period plus its signed adjustment_volume."""
+        """Opening storage plus signed adjustments for this period (m³)."""
         return self._core.initial_storage
 
     def check(self, *values):
+        """Call Status.check on the host for this state and any supplied values."""
         self.status.check(*values)
 
 
@@ -162,7 +236,13 @@ def _commit(previous, proposed):
 
 
 class Balance(NamedTuple):
-    """Volumes (m³) at each boundary. Rain and outflow accumulate over the period."""
+    """Volume series (m³) of shape (steps,) at outer-step ends.
+
+    Rain and outflow accumulate from the period start. Storage comprises
+    slope, river and infiltration volumes. Accumulated infiltration includes
+    the initial value and survives new_period. The residual is storage_reference
+    plus rain minus outflow minus storage.
+    """
 
     rain: jax.Array
     outflow: jax.Array
@@ -174,7 +254,22 @@ class Balance(NamedTuple):
 
 
 class Window(NamedTuple):
-    """Step-mean discharge (m³/s) and end depth (m), indexed by time and gauge."""
+    """Interval result from Model.run.
+
+    Attributes
+    ----------
+    end : State
+        Boundary to pass to the next interval.
+    time_seconds : jax.Array
+        Step ends in seconds from case start, shape (steps,).
+    discharge : jax.Array
+        Step means (m³/s), shape (steps, gauges) in Model.gauge_names order.
+        RRI uses different integration weights for flow reporting and storage.
+    gauge_depth : jax.Array
+        Step-end depths (m) in the same shape and order as discharge.
+    balance : Balance
+        Period water accounting at each step end.
+    """
 
     end: State
     time_seconds: jax.Array
@@ -184,15 +279,29 @@ class Window(NamedTuple):
 
     @property
     def status(self):
+        """Trial status at the end of the interval."""
         return self.end.status
 
     def check(self, *values):
+        """Call Status.check on the host for this window and any supplied values."""
         self.status.check(*values)
 
 
 @dataclass(frozen=True)
 class RunSettings:
-    """First river trial (s), trial limit and reverse-mode loop selection."""
+    """Static integration settings available from Model.settings.
+
+    Attributes
+    ----------
+    river_dt : int
+        Positive initial river trial duration (s), capped by the outer step.
+    limit : int
+        Positive attempt budget per adaptive integration, including retries.
+        Inspect State.max_river_attempts and State.max_slope_attempts after
+        a successful forward run. Other inputs may need a larger budget.
+    enable_reverse : bool
+        Use bounded loops for reverse-mode differentiation. Defaults to False.
+    """
 
     river_dt: int
     limit: int
@@ -209,7 +318,17 @@ class RunSettings:
 
 @dataclass(frozen=True, eq=False)
 class Model:
-    """Prepared domain. Capture this object in a closure when transforming a function."""
+    """Domain returned by prepare. Capture it in a closure for JAX transformations.
+
+    Attributes
+    ----------
+    gauge_names : tuple of str
+        Names in output column order.
+    default_inputs : Inputs
+        Case parameters and rain for the full forcing horizon.
+    settings : RunSettings
+        Static integration options for this model.
+    """
 
     _case: Case = field(repr=False)
     gauge_names: tuple[str, ...]
@@ -218,15 +337,36 @@ class Model:
     settings: RunSettings
 
     def with_settings(self, **changes) -> "Model":
-        """Change river_dt, limit or enable_reverse, retaining the same domain and clock."""
+        """Configure integration outside JAX transformations.
+
+        Parameters
+        ----------
+        **changes
+            RunSettings fields to override. Set enable_reverse=True before
+            using reverse-mode differentiation through run.
+
+        Returns
+        -------
+        Model
+            A model sharing the original clock, states and inputs.
+
+        Raises
+        ------
+        TypeError
+            If a setting name is unknown.
+        ValueError
+            If a setting has an invalid type or value.
+        """
         return replace(self, settings=replace(self.settings, **changes))
 
     @property
     def steps(self):
+        """Number of outer steps in the forcing horizon."""
         return self._case.steps
 
     @property
     def dt(self):
+        """Outer step duration in seconds."""
         return self._case.dt
 
     @property
@@ -241,10 +381,12 @@ class Model:
 
     @property
     def grid_shape(self):
+        """Grid dimensions as (rows, columns)."""
         return self._case.shape
 
     @property
     def slope_outlet(self):
+        """Boolean mask of outlets in active slope-cell order."""
         return jnp.asarray(self._case.graph.slope_outlet)
 
     @property
@@ -298,7 +440,20 @@ class Model:
                      self.default_inputs._owner)
 
     def start(self, *, river_depth=None) -> State:
-        """Initialize at step zero, optionally replacing initial river depths (m)."""
+        """Initialize the first period at step zero.
+
+        Parameters
+        ----------
+        river_depth : array_like, optional
+            Finite nonnegative depths (m), one per river cell including
+            outlets, in river_cells order. Defaults to initial_river_depth.
+
+        Returns
+        -------
+        State
+            Opening boundary. Invalid depth values flag the state and
+            select the case depths. Check the result on the host.
+        """
         initial = self._case.initial
         code = jnp.int32(0)
         if river_depth is not None:
@@ -307,18 +462,52 @@ class Model:
         return self._begin(jnp.int32(0), initial, code)
 
     def new_period(self, state: State) -> State:
-        """Reset period totals and extrema. Keep the clock, physical state and failures."""
+        """Begin a new accounting period at the current boundary.
+
+        Parameters
+        ----------
+        state : State
+            Boundary from this prepared domain.
+
+        Returns
+        -------
+        State
+            On success, the same time, depths and accumulated infiltration
+            with reset totals and extrema, including both attempt maxima.
+            Current storage becomes the new reference. Existing failures persist.
+        """
         code = self._check_state(state)
         initial = Initial(state.slope_depth, state.river_depth, state.infiltrated)
         return _commit(state, self._begin(state.step, initial, code))
 
     def adjust_river_depth(self, state: State, *, river_depth) -> tuple[State, jax.Array]:
-        """Change depths at the same instant and account for signed external water (m³)."""
+        """Replace river depths without advancing time.
+
+        Parameters
+        ----------
+        state : State
+            Boundary from this prepared domain.
+        river_depth : array_like
+            Finite nonnegative depths (m) in river_cells order, shape
+            (river cells,). Outlet depths must be zero after step zero.
+
+        Returns
+        -------
+        State
+            Updated boundary with the signed change added to adjustment_volume
+            and storage_reference. On failure, the old boundary carries the
+            failure status.
+        jax.Array
+            Scalar volume change (m³) from the depth increments across all
+            reaches. Positive for additions, NaN on failure.
+        """
         code = self._check_state(state)
         h, invalid = self._depth(river_depth, state.step)
         graph = self._case.graph
         volume = solver.river_volume(h, graph)
-        delta = jnp.sum(volume - solver.river_volume(state.river_depth, graph))
+        # Rectangular reaches have fixed area. Subtract depths first so that
+        # rounding two large volumes cannot erase a small signed correction.
+        delta = jnp.sum(solver.river_volume(h - state.river_depth, graph))
         total = state.adjustment_volume + delta
         reference = state.storage_reference + delta
         code |= invalid | _flag(~_finite((jnp.sum(volume), reference, total)), _NONFINITE)
@@ -327,7 +516,39 @@ class Model:
         return _commit(state, changed), jnp.where(changed.status.ok, delta, jnp.nan)
 
     def run(self, state: State, inputs: Inputs, *, steps: int) -> Window:
-        """Advance by a static number of outer steps. Return the end and the interval series."""
+        """Advance one interval using explicit physical inputs.
+
+        Parameters
+        ----------
+        state : State
+            Starting boundary from this prepared domain.
+        inputs : Inputs
+            Full-horizon inputs from this domain, even for a short interval.
+        steps : int
+            Positive static Python integer. The interval must end within
+            the forcing horizon.
+
+        Returns
+        -------
+        Window
+            End state and series for the requested steps. On failure the
+            starting boundary carries the failure status, times are -1 and
+            observations and balance are NaN.
+
+        Raises
+        ------
+        ValueError
+            If state or inputs belong to another domain, a checked shape or
+            dtype is invalid, or steps is outside 1..model.steps. Exceeding
+            the remaining time from state.step instead flags the window.
+
+        Notes
+        -----
+        Check the returned status on the host after JAX transformations,
+        before using results. For reverse mode, capture a model configured
+        with enable_reverse=True and return status as auxiliary data alongside
+        the objective.
+        """
         code = self._check_state(state)
         if not isinstance(inputs, Inputs) or inputs._owner is not self.default_inputs._owner:
             raise ValueError("Expected Inputs from this model, not a different prepared domain")
@@ -353,11 +574,39 @@ class Model:
 
 
 def prepare(source, *, gauges=None, limit=solver.Settings.limit) -> Model:
-    """Select river gauges in order from a control file or loaded Case.
+    """Prepare a model on the host before applying JAX transformations.
 
-    Pass names from the case, or a mapping of names to one-based (row, column)
-    pairs. Explicit locations can introduce new names but cannot move existing ones.
-    Pass gauges=() to opt out of gauge output. Configure CPU and x64 before preparing.
+    Parameters
+    ----------
+    source : str, path-like or Case
+        Control file path or loaded case. The model takes a private copy
+        of a supplied case.
+    gauges : str, sequence of str, mapping or None, optional
+        Select case names in order (default all), or map names to one-based
+        (row, column) pairs. Use distinct interior river cells. New names
+        are allowed at explicit locations. Existing names cannot move.
+        Pass gauges=() for zero output columns.
+    limit : int, optional
+        Positive attempt budget per adaptive integration, including retries.
+        Defaults to 7000.
+
+    Returns
+    -------
+    Model
+        Prepared domain with default inputs and ordered gauges.
+
+    Raises
+    ------
+    RuntimeError
+        If the default JAX backend is not CPU or float64 is disabled.
+    ValueError
+        If a gauge selection, attempt limit or case validation fails.
+
+    Notes
+    -----
+    Set JAX_PLATFORMS=cpu and JAX_ENABLE_X64=1 before starting Python.
+    Paths in a control file are relative to its parent directory and may
+    point outside it. Only use trusted input files.
     """
     if not jax.config.jax_enable_x64 or jax.default_backend() != "cpu":
         raise RuntimeError("Research runs require CPU and float64. Set JAX_PLATFORMS=cpu "

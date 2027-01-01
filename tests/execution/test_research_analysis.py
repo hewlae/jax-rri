@@ -16,6 +16,28 @@ def model(tmp_path):
     return prepare(write_coupled_basin(tmp_path), gauges="downstream", limit=16)
 
 
+def test_attempt_maxima_count_rejected_trials_and_survive_failed_intervals(model):
+    # A dry river needs one trial. Lower slope roughness forces a rejection
+    # of the full 300 s step and two shorter accepted steps.
+    model = model.with_settings(river_dt=model.dt)
+    start = model.start(river_depth=jnp.zeros_like(model.initial_river_depth))
+    assert start.max_river_attempts == start.max_slope_attempts == 0
+    u = model.default_inputs
+    fast = u.replace(slope_n=u.slope_n * 0.04)
+    pilot = model.run(start, fast, steps=1)
+    pilot.check()
+    assert (pilot.end.max_river_attempts, pilot.end.max_slope_attempts) == (1, 3)
+
+    budget = int(pilot.end.max_slope_attempts)
+    replay = model.with_settings(enable_reverse=True, limit=budget).run(start, fast, steps=1)
+    replay.check()
+    assert (replay.end.max_river_attempts, replay.end.max_slope_attempts) == (1, 3)
+    failed = model.with_settings(limit=budget - 1).run(start, fast, steps=1)
+    with pytest.raises(ArithmeticError, match="attempt limit"):
+        failed.check()
+    assert failed.end.max_river_attempts == failed.end.max_slope_attempts == 0
+
+
 def test_new_period_keeps_absolute_rain_clock_and_physical_state(model):
     factors = jnp.linspace(0.9, 1.2, len(model.slope_cells))
     u = model.default_inputs
@@ -26,6 +48,9 @@ def test_new_period_keeps_absolute_rain_clock_and_physical_state(model):
     end = warm.end
     fresh = model.new_period(end)
     assert fresh.step == 5 and warm_model.settings.river_dt == 25
+    # Each 300 s outer step takes twelve 25 s river trials and one slope trial.
+    assert (end.max_river_attempts, end.max_slope_attempts) == (12, 1)
+    assert fresh.max_river_attempts == fresh.max_slope_attempts == 0
     for key in ("slope_depth", "river_depth", "infiltrated"):
         np.testing.assert_array_equal(getattr(fresh, key), getattr(end, key))
     np.testing.assert_array_equal(fresh._core.max_hs, end.slope_depth)
@@ -46,6 +71,8 @@ def test_new_period_keeps_absolute_rain_clock_and_physical_state(model):
     changed, delta = revised.adjust_river_depth(end, river_depth=depth)
     forecast = revised.run(changed, trial, steps=2)
     forecast.check(delta)
+    # Switching to 30 s trials and correcting the depths preserve the earlier peak.
+    assert changed.max_river_attempts == forecast.end.max_river_attempts == 12
     np.testing.assert_allclose(forecast.balance.rain, warm.balance.rain[-1] + tail.balance.rain / 2)
     np.testing.assert_array_equal(changed.river_depth, depth)
     np.testing.assert_allclose(model.new_period(changed).storage_reference,
@@ -53,6 +80,35 @@ def test_new_period_keeps_absolute_rain_clock_and_physical_state(model):
     np.testing.assert_array_equal(doubled.slope_n, u.slope_n * factors)
     np.testing.assert_array_equal(doubled.rain, u.rain * 2)
     np.testing.assert_array_equal(end.river_depth[2], warm.gauge_depth[-1, 0])
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_small_depth_adjustments_preserve_volume_and_derivative(model, compiled):
+    start = model.start()
+    base = float(start.river_depth[1])
+    area = 100.0 * 5.0  # Rectangular reach, m².
+
+    def adjust(depth):
+        h = start.river_depth.at[1].set(depth)
+        updated, delta = model.adjust_river_depth(start, river_depth=h)
+        return delta, updated.status
+
+    evaluate = jax.value_and_grad(adjust, has_aux=True)
+    if compiled:
+        evaluate = jax.jit(evaluate)
+    for depth in (base, np.nextafter(base, 0.0), np.nextafter(base, np.inf)):
+        (delta, status), derivative = evaluate(jnp.float64(depth))
+        status.check(delta, derivative)
+        np.testing.assert_allclose(delta, (depth - base) * area, rtol=1e-14, atol=0)
+        np.testing.assert_allclose(derivative, area, rtol=1e-14)
+
+    # An identity update has zero volume but nonzero sensitivity to a change.
+    forward = jax.jit(adjust) if compiled else adjust
+    delta, tangent, status = jax.jvp(
+        forward, (jnp.float64(base),), (jnp.float64(1.0),), has_aux=True)
+    status.check(delta, tangent)
+    assert delta == 0
+    np.testing.assert_allclose(tangent, area, rtol=1e-14)
 
 
 def test_signed_adjustments_preserve_balance(model):

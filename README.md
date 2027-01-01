@@ -4,7 +4,9 @@
 
 原RRIモデルの著作権は土木研究所（ICHARM）にあります。計算結果を公表・頒布する場合は、原プログラムの著作権が土木研究所（ICHARM）にある旨と、改変プログラムによる結果である旨を明示してください。本プロジェクトの独自貢献部分は Apache-2.0 で許諾されており、原RRIに由来する権利関係にはRRIモデルプログラム利用許諾規約（営利利用時の事前申請など）が併せて適用されます。[ライセンス](LICENSE)・[NOTICE](NOTICE)・[利用条件](docs/distribution.md)
 
-v0.3.0 の変更と移行時の注意点は[リリース概要](docs/release/v0.3-release-notes.md)を参照してください。
+[通常実行](#自分の-rri_inputtxt-を実行する) · [研究用 Python API](docs/research.md) · [原版との比較](docs/verification/README.md) · [文書一覧](docs/README.md)
+
+[v0.4.0](docs/release/v0.4-release-notes.md) で研究用 API の試験提供を始めました。入力ファイルをお持ちでない方も[合成流域での計算](docs/research.md)を試せます。
 
 ## 自分の `RRI_Input.txt` を実行する
 
@@ -59,12 +61,14 @@ uv run --locked pytest tests/physics/test_fortran_reference.py
 
 ## 研究向けの利用
 
-開発版の `rri.research` では、`model.run(state, inputs, steps=k)` で指定した区間の流量・河道水深と終端状態を取り出せます。同じ助走状態から複数の粗度を試したり、自作の損失を JAX で微分したりできます。v0.3.0 にはこの API は含まれません。
+`rri.research` の `model.run(state, inputs, steps=k)` で指定した区間の流量・河道水深と終端状態を取り出せます。同じ助走状態から複数の粗度を試したり、自作の損失を JAX で微分したりできます。
 
-[研究用 API の実行例](docs/research.md)は Python の起動時に CPU と倍精度を指定します。合成流域を使うので入力ファイルの準備は不要です。
+Python 3.12 と [uv](https://docs.astral.sh/uv/) を用意し、ソースのルートで実行します。Python 起動時に CPU と倍精度を指定します。
 
 ```sh
 JAX_PLATFORMS=cpu JAX_ENABLE_X64=1 uv run --locked python examples/research_window.py
 ```
 
-[研究用 API の検証範囲](docs/verification/research.md)では、区間の継続や勾配をどう確認したかを説明します。原版との順計算の一致だけでは、勾配の精度や推定の成否は分かりません。
+[クイックスタート](docs/research.md) · [自分の流域で使う](docs/research/how-to.md) · [API リファレンス](docs/research/reference.md) · [研究用 API の検証範囲](docs/verification/research.md)
+
+原版との順計算の一致だけでは、勾配の精度や推定の成否は分かりません。微分の検査方法と限界は[微分の検証範囲と読み方](docs/verification/gradients.md)を参照してください。

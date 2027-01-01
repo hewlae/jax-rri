@@ -1,6 +1,6 @@
 # 研究用 API の設計方針
 
-`rri.research` は、外部の Python コードから流域計算を呼び出し、観測と比較し、選んだ入力で微分するための共通の計算機能を提供する。試験提供中の呼び出し方と移行方法は[利用手引き](../research.md)、数値の照合条件は[検証範囲](../verification/research.md)にまとめる。
+`rri.research` は、外部の Python コードから流域計算を呼び出し、観測と比較し、選んだ入力で微分するための共通の計算機能を提供する。[利用手引き](../research.md)に実行例、[API リファレンス](../research/reference.md)に各操作の仕様、[検証範囲](../verification/research.md)に数値の照合条件をまとめる。
 
 ## 区間を単位にする理由
 

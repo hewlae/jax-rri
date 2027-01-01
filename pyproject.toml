@@ -1,6 +1,6 @@
 [project]
 name = "jax-rri"
-version = "0.3.0"
+version = "0.4.0"
 license = "LicenseRef-RRI-Terms AND Apache-2.0"
 license-files = ["LICENSE", "NOTICE", "LICENSES/Apache-2.0.txt"]
 requires-python = "==3.12.*"
@@ -33,11 +33,12 @@ include = [
     "/.gitignore", "/docker/Dockerfile.intel",
     "/docs/README.md", "/docs/distribution.md", "/docs/model.md",
     "/docs/output-formats.md", "/docs/reproduction.md", "/docs/research.md",
+    "/docs/research/how-to.md", "/docs/research/reference.md",
     "/examples/research_window.py", "/examples/research_analysis.py",
     "/docs/design/reproducibility.md", "/docs/verification",
     "/docs/design/execution-verification.md", "/docs/design/research-api-direction.md",
     "/docs/release/v0.1-release-notes.md", "/docs/release/v0.2-release-notes.md",
-    "/docs/release/v0.3-release-notes.md",
+    "/docs/release/v0.3-release-notes.md", "/docs/release/v0.4-release-notes.md",
     "/tests/physics/test_*.py", "/tests/execution/test_*.py", "/tests/verification/test_*.py",
     "/tests/fixtures/river-reference.json", "/tests/fixtures/surface-reference.json",
     "/tests/fixtures/rk-reference.json",
