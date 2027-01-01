@@ -59,6 +59,12 @@ uv run --locked pytest tests/physics/test_fortran_reference.py
 
 ## 研究向けの利用
 
-この開発版では、Python から `rri.research` を使って地点の流量や河道水深を取り出し、自作の目的関数を JAX で微分できます。同じ助走状態から区画ごとに粗度を変えて試す、途中の河道水深を補正する、観測期間の終端状態から予測を続けるといった使い方ができます。[研究用 API の使い方と実行例](docs/research.md)を参照してください。v0.3.0 にはこの API は含まれません。
+開発版の `rri.research` では、`model.run(state, inputs, steps=k)` で指定した区間の流量・河道水深と終端状態を取り出せます。同じ助走状態から複数の粗度を試したり、自作の損失を JAX で微分したりできます。v0.3.0 にはこの API は含まれません。
+
+[研究用 API の実行例](docs/research.md)は Python の起動時に CPU と倍精度を指定します。合成流域を使うので入力ファイルの準備は不要です。
+
+```sh
+JAX_PLATFORMS=cpu JAX_ENABLE_X64=1 uv run --locked python examples/research_window.py
+```
 
 [研究用 API の検証範囲](docs/verification/research.md)では、区間の継続や勾配をどう確認したかを説明します。原版との順計算の一致だけでは、勾配の精度や推定の成否は分かりません。

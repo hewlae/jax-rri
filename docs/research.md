@@ -1,124 +1,111 @@
-# 研究用 API で地点系列・終端状態と勾配を求める
+# 研究用 API で区間を進め、損失と感度を求める
 
-開発版の `rri.research` から、流量や河道水深を使う目的関数を Python で定義できます。API は試験提供中です。v0.3.0 には含まれません。RRI 形式のファイル出力を得たい場合は[通常実行](../README.md)を使ってください。
+開発版の `rri.research` は試験提供中です。RRI 形式のファイル出力を得るには[通常実行](../README.md)を使います。
 
 ## 合成流域で試す
 
-リポジトリのルートで実行します。原版、外部データ、Docker は不要です。
+リポジトリのルートで実行します。両例とも2行4列の流域で、外部刻みは5分です。目的関数と仮の観測値は利用者側の Python コードで定義します。
 
 ```sh
-uv run --locked python examples/research_window.py
-uv run --locked python examples/research_analysis.py
+JAX_PLATFORMS=cpu JAX_ENABLE_X64=1 uv run --locked python examples/research_window.py
+JAX_PLATFORMS=cpu JAX_ENABLE_X64=1 uv run --locked python examples/research_analysis.py
 ```
 
-[地点系列の例](../examples/research_window.py)は8セルの流域で下流1地点を選び、次の二つの損失と微分を表示します。
+- [粗度・初期水深の感度と予報](../examples/research_window.py)は30分の助走を固定し、その後1時間の下流流量を目標値 0.1 m³/s と比較します。左側2列の斜面粗度を1.1倍、右側を0.9倍にした点で、二乗誤差の平均を両倍率で逆モード微分します。同じ粗度で予報を続け、開始95分後の河道水深を表示します。続く例では、冒頭20分間の水深と仮の観測値 0.1 m の二乗誤差を初期河道水深の一様倍率で順モード微分し、25分後の水深を予測します。
+- [河道水深の補正と感度](../examples/research_analysis.py)は30分の助走後に水収支の集計を始め、45分の出力を得てから中流の水深を5%増やします。50、55、60分の下流流量を使った損失を補正倍率で順モード微分します。補正水量、流出口を除く面積加重平均河道水深、最後の5分間の平均流量も表示します。
 
-1. 2時間の流量を 0.1 m³/s で割り、1からの偏差の二乗を平均します。斜面粗度の一様倍率で逆モード微分します。
-2. 冒頭20分の河道水深に対して 0.1 m を使って同様に損失を作り、初期河道水深の一様倍率で順モード微分します。その終端状態から計算を続け、開始25分後の水深を表示します。
+流量偏差は 0.1 m³/s、水深偏差は 0.1 m で割ってから二乗します。表示する微分は指定した試行値での局所感度です。実際の同化では観測誤差、補正の制約や推定方法を目的に合わせて決めてください。
 
-どちらも倍率1での感度です。目標値は例示用で、推定や観測の同化は行いません。
+## 自分の流域を計算する
 
-[途中で条件を変える例](../examples/research_analysis.py)は同じ流域で30分間の助走を共有し、左側2列の斜面粗度を変えます。45分時点で1セルの河道水深を5%増やし、60分時点の平均河道水深を粗度倍率で微分します。平均は流出口を除き、有効河道面積で重み付けします。
-
-## 自分の入力を使う
-
-流出口以外の河道セルに観測点を置きます。地点ファイルの名前で選ぶ場合は観測点出力を有効にします。格子位置を直接指定する場合は地点ファイルがなくても使えます。公式例の `rectangle` は河道がないので、この例には使えません。
+観測や係数の配列を作る前に、起動時に CPU と倍精度を選びます。`prepare` は JAX の設定を検査します。設定が合わないときは上の環境変数を指定してプロセスを起動し直してください。すでに単精度に丸めた値は、元のデータから作り直します。
 
 ```python
 from rri.research import prepare
 
 model = prepare("my-case/RRI_Input.txt", gauges=["downstream"])
-window = model.run(model.start(), model.steps)
+inputs = model.default_inputs
+window = model.run(model.start(), inputs, steps=model.steps)
 window.check()
 print(model.gauge_names, window.time_seconds, window.discharge[:, 0])
 ```
 
-`prepare` は入力を一度読み、計算に使用する JAX の設定をプロセス全体で CPU・倍精度にします。JAX の初期化や配列作成の前に呼んでください。相対パスは通常実行と同様に制御ファイルの位置を基準に解決します。参照先はその外にも置けるため、信頼できる入力を使ってください。RRI の出力ファイルは書きません。
+`prepare` は JAX 変換の外で一度呼びます。制御ファイル内の相対パスはそのファイルの位置から解決します。別のディレクトリも参照できるため、信頼できる入力を使ってください。
 
-- `gauges` は地点名、地点名の並び、または `{"middle": (2, 2), "downstream": (2, 3)}` のような辞書です。辞書では各地点を **1始まりの（行, 列）** で指定します。これらの位置は合成例のものです。自分の格子に合わせて変更してください。省略時は地点ファイルの全地点を入力順に選びます。
-- 出力列は指定順です。空の選択、名前の重複、特定できない地点、河道以外の点と流出口は拒否します。辞書で同じ位置を二度選んだり、既存の地点名に異なる位置を割り当てたりすることもできません。
-- `model.dt` は外部刻み（秒）、`model.steps` は全ステップ数です。`model.run(start, stop)` は開始位置を含み、終了位置を含まない範囲を進めます。`stop` は計算開始からの累積ステップ数です。
-- `window.discharge` は直前の外部刻みの平均流量（m³/s）、`window.stage` は刻み終端の河床からの水深（m）です。どちらも形状は（ステップ数, 選択地点数）です。`window.time_seconds` は終端の経過秒です。時系列を間引いても流量の平均区間は変わりません。
-- `window.storage` は各時刻の流域全体の累積降雨、累積流出、貯留量、収支残差、斜面貯留、河道貯留、累積浸透の順です（m³）。
-- `window.end.river_depth` は終端時刻の全河道セルの水深（m）です。`model.river_depth` は入力時の初期値です。
+- `gauges` を省略すると地点ファイルの全地点を入力順に選びます。名前、名前の並び、または `{"middle": (2, 2), "downstream": (2, 3)}` のような辞書で指定できます。位置は合成例のものです。流出口を除く河道に置き、重複する名前や位置は避けてください。
+- 地点系列を使わない場合は **`gauges=()`** を指定します。河道のない流域でも終端の斜面水深などを取得できます。
+- `model.dt` は外部刻み（秒）、`model.steps` は全ステップ数です。完了済みのステップ数が `i` なら、`steps=k` で `[i, i+k)` を進めます。最初の出力は開始から `(i+1) * model.dt` 秒後、成功した終端の `window.end.step` は `i+k` です。旧開発版の絶対終点 `stop` を使っていた場合は `steps=stop - i` に換算し、次の区間で使う入力も渡してください。
 
-## 格子上の位置と配列を対応させる
+### 地点系列と終端の格子量
 
-`model.slope_cells` と `model.river_cells` は、有効斜面と河道の各配列に対応する（行, 列）の一覧です。左上を (1, 1) とし、右に列、下に行が増えます。河道の配列には流出口も含みます。`model.river_outlet` で流出口を識別し、`model.river_storage_area` で河道貯留の換算に使う有効面積（m²）を取得できます。
+`window.time_seconds` は各刻みの終端の経過秒です。`window.discharge` は直前の外部刻みの平均流量（m³/s）、`window.gauge_depth` は刻み終端の河床からの水深（m）です。形はともに `(k, 地点数)` で、列は `model.gauge_names` と `model.gauge_cells` の順です。地点なしでは `(k, 0)` になります。系列を間引いても平均流量の対象時間は変わりません。
 
-流向に沿って集水域を分けるには `model.d8_downstream` を使います。各斜面セルの流下先を `model.slope_cells` の **0始まりの添字** で返します。流出口や有効領域外への流下は `-1` です。Python では `-1` が末尾を指すため、参照前に除外してください。これは入力の D8 流向に基づく対応で、拡散波計算では他の隣接セルとの間にも流れが生じます。
-
-## 初期化と継続を使い分ける
-
-条件を変えて最初から計算するときは `model.start()` を呼びます。初期貯留量も計算し直します。以下の引数は任意で、省略した量には元の入力を使います。
-
-| 引数 | 指定する値 |
-| --- | --- |
-| `slope_factor` | 元の斜面粗度に掛ける正のスカラー、または `model.slope_cells` と同じ順の1次元配列。既定は1 |
-| `river_depth` | `model.river_depth` と同じ並びの初期河道水深（m）。例えば `model.river_depth * 0.9` |
-| `rain` | `model.rain` と同じ形の雨量強度（m/s）。例えば `model.rain * 1.1` |
-| `river_dt` | 河道の初回試行刻み（秒）。正の Python 整数。既定は入力ファイルの設定。適応刻みの規則は同じです |
-
-水深と雨量強度は有限かつ非負とします。河道水深の配列は河道セル順、降雨の配列は（時刻, 有効セル順）です。セルは入力格子の上から下、各行の左から右に並びます。降雨は入力から有効セルに割り当てた後の値です。`model.rain_times`（秒）の先頭は時刻0で、`rain[0]` は積分に使いません。以降は各時刻で終わる区間の強度です。時刻と格子は固定です。
-
-斜面計算では試行終了予定時刻の雨量強度を選び、再試行で刻みを縮めてもその強度を使います。降雨の切り替わりをまたぐ場合、区間内の強度を時間で加重平均した結果とは異なることがあります。[積分と勾配](model.md#積分と勾配)も参照してください。
-
-途中から計算する場合は、同じ `model` の終端状態 `end` を使います。以下の操作はいずれも絶対時刻と降雨の参照位置を維持し、元の `end` は変えません。
-
-| やりたいこと | 操作 | 水収支の扱い |
-| --- | --- | --- |
-| 計算を続ける | `model.run(end, stop)` | そのまま引き継ぐ |
-| 助走後から条件を変えて比較する | `model.start_from(end, ...)` | 変更後の貯留を起点とし、累積降雨・流出・補正量をゼロに戻す |
-| 途中の河道水深を補正する | `model.adjust_river_depth(end, river_depth=...)` | 累積降雨・流出を引き継ぎ、加えた水量を別に記録する |
-
-### 同じ助走状態から二つの条件を試す
+`window.end` の `slope_depth`（斜面等価水深）、`river_depth`（河道水深）、`infiltrated`（累積浸透深）の単位は m です。斜面等価水深から地表の浸水深を求める際は、[モデルの物理過程](model.md)に合わせて変換してください。終端の斜面等価水深を地図に戻す例です。
 
 ```python
-# 全5ステップ以上のケースで最初の4ステップを共有
-warm = model.run(model.start(), 4)
+import jax.numpy as jnp
+
+row, col = (model.slope_cells - 1).T
+grid = jnp.full(model.grid_shape, jnp.nan).at[row, col].set(window.end.slope_depth)
+```
+
+`slope_cells`、`river_cells`、`gauge_cells` の位置は左上を (1, 1) とする（行, 列）です。`slope_outlet`、`river_outlet` は各配列順の流出口マスク、`river_storage_area` は有効河道面積（m²）です。`d8_downstream` は流下先の **0始まりの斜面セル添字** です。流出口や有効領域外を示す `-1` は参照前に除外します。拡散波では D8 流向以外の隣接セルにも流れが生じます。
+
+## 助走を共有して入力を変える
+
+全5ステップ以上の流域で最初の4ステップを共有し、残りの期間を二つの粗度で計算します。
+
+```python
+warm = model.run(model.start(), inputs, steps=4)
 warm.check()
+start = model.new_period(warm.end)
 for factor in (0.9, 1.1):
-    start = model.start_from(warm.end, slope_factor=factor)
-    result = model.run(start, model.steps)
+    trial = inputs.replace(slope_n=inputs.slope_n * factor)
+    result = model.run(start, trial, steps=model.steps - 4)
     result.check()
     print(factor, result.discharge[-1, 0])
 ```
 
-`start_from` は斜面水深と累積浸透深を引き継ぎます。上表の `start` の引数を同じ形で指定でき、省略した量は助走終了時の値を使います。粗度倍率を指定すると、元の入力に対する倍率を置き換えます。最大水深や収支残差の最大値の集計も新しく始めます。過去の失敗は無効のままです。
+**継続時にも毎回入力を渡します。** `replace` は指定した量を変更した新しい入力を返します。予測にも推定した係数を使う場合は、その係数を持つ `trial` を渡します。雨だけを改訂するなら `trial.replace(rain=forecast_rain)` とします。変更が効くのは次に進める区間からです。
 
-### 観測時刻で水深を補正する
+有効斜面セル数を S、河道セル数を R、降雨時刻数を F とします。外部の配列は単位・時刻・セル順を合わせてください。値はすべて有限とします。
+
+| 値 | 形と単位 | 指定方法 |
+| --- | --- | --- |
+| `inputs.slope_n` | (S,) s·m⁻¹ᐟ³ | `slope_cells` 順の正の Manning 粗度。倍率を使う場合はあらかじめ掛ける |
+| `inputs.ksv` | (S,) m/s | 鉛直飽和透水係数。既定値が正のセルでは正、ゼロのセルではゼロ |
+| `inputs.rain` | (F, S) m/s | 有効セルに割り当てた非負の全期間の雨量強度。将来分も検査する |
+| `model.start(river_depth=h)` の `h` | (R,) m | `river_cells` 順の非負の初期河道水深。省略時は `model.initial_river_depth` |
+
+`model.rain_times` は計算開始からの秒数です。先頭の時刻0の降雨は積分に使いません。以降は各時刻で終わる区間の強度です。斜面計算では試行終了予定時刻で雨を選び、再試行で刻みを縮めてもその強度を使います。降雨の切り替わりをまたぐ場合は[積分と勾配](model.md#積分と勾配)を参照してください。
+
+## 水深の補正と水収支
 
 ```python
 depth = warm.end.river_depth
 adjusted, delta = model.adjust_river_depth(warm.end, river_depth=depth * 1.05)
 adjusted.check(delta)
-forecast = model.run(adjusted, model.steps)
+forecast = model.run(adjusted, inputs, steps=model.steps - 4)
 forecast.check()
-print(delta, forecast.end.adjustment_volume)
+print(delta, forecast.end.adjustment_volume, forecast.balance.residual[-1])
 ```
 
-`delta` は今回の補正で増減した水量、`adjustment_volume` は収支の起点からの合計です（m³、追加が正）。補正前までに出力した地点系列は変わりません。ステップ1以降に指定する河道水深は、流出口でゼロとします。水収支を確認するときは、起点の貯留量に補正量合計と累積降雨を加え、累積流出と現在の貯留量を引きます。補正量を降雨や流出に重ねて計上しないでください。
+`adjust_river_depth` は同時刻の河道水深を更新します。ステップ1以後は流出口をゼロに保ちます。`delta` は今回の補正水量、`adjustment_volume` は集計開始からの合計です（m³、追加が正）。補正までに得た地点系列はそのまま使えます。
 
-## 微分と失敗の確認
+`window.balance` の各項は外部刻みごとの体積（m³）です。`rain` と `outflow` は期間内の累積降雨・流出量です。`storage` は斜面貯留 `slope`、河道貯留 `river`、累積浸透量 `infiltration` の和です。`residual` は `storage_reference + rain − outflow − storage` で、終端の `storage_reference` には期首貯留と補正量合計が含まれます。
 
-`prepare` は微分の外で済ませます。`start`、`start_from`、`adjust_river_depth`、`run` は目的関数の中で使えます。終了位置、`river_dt`、`adjoint` はコンパイル時に固定します。順計算と `jax.jvp` は既定の経路を、`jax.grad` や `jax.value_and_grad` は微分を通す各区間で `adjoint=True` を使います。`start_from` は勾配を遮断しません。助走を固定したい場合は微分の外で済ませてください。
+`model.new_period(state)` は絶対時刻・水深・累積浸透深を保ち、現貯留から水収支を集計し直します。補正後に呼ぶと補正分は期首貯留に入り、補正前に呼ぶと新期間の補正量に入ります。
 
-```python
-import jax
-import jax.numpy as jnp
+## 微分と成否の確認
 
-def loss(factor):
-    result = model.run(model.start(slope_factor=factor), model.steps, adjoint=True)
-    return jnp.mean((result.discharge[:, 0] / 0.1 - 1) ** 2), result
+`jax.jvp` と順計算には既定設定を使います。`jax.value_and_grad` などで逆伝播を通す各区間には `model.with_settings(enable_reverse=True)` を使います。設定を変えたモデルは準備時の入力と状態を共有できます。別に `prepare` したモデルの状態や入力は渡せません。
 
-(value, result), grad = jax.value_and_grad(loss, has_aux=True)(1.0)
-result.check(value, grad)
-```
+逆モードで `lax.while_loop` に関するエラーが出た場合は、勾配を通す助走区間も含めて `enable_reverse=True` を指定したモデルで計算してください。既定のループはステップごとに試行回数が変わります。逆モード用のループでは、所定の上限までの反復のうち必要な試行で状態を更新します。
 
-**最適化器に渡す前に、JAX の変換の外で必ず `check` を呼んでください。** 入力の形や区間の誤りは呼び出し時に拒否します。計算中の失敗では `end.ok` が偽になり、出力系列が NaN になります。失敗は次の区間にも残ります。`check` は内部試行の上限到達、最小刻みでの許容差超過、無効な入力や状態、非有限な出力・損失・勾配を `ArithmeticError` として報告します。失敗した試行は棄却してください。
+- `steps` は出力長を決める正の Python 整数です。`model.settings.river_dt` は河道の初回試行刻み（秒）、`limit` は内部試行回数の上限です。`with_settings` は指定した項目だけを変更したモデルを返します。これらの設定と区間長はコンパイル時に固定します。逆モードの計算量は上限に依存します。例の32は合成流域用です。
+- `new_period` は勾配を通します。助走を固定する場合は目的関数の外で計算します。助走中の入力に対する感度も必要なら、助走を目的関数に含めます。
+- **最適化器に渡す前に JAX 変換の外で `window.check(loss, grad)` を呼びます。** 損失と一緒に `window.status` だけを返す場合は `status.check(loss, grad)` とします。成否と、引数に渡した値の有限性を確認できます。
+- 入力の形や設定の誤りは呼び出し時に例外になります。時刻範囲の超過、不正な入力値、試行上限到達、最小刻みでの許容差超過などでは `window.status.ok` が偽になり、`check` が `ArithmeticError` を送出します。失敗した区間の時刻は −1、出力系列は NaN です。終端に失敗が残るので、再試行には直前の成功した状態を使います。
+- `jax.vmap` 後の `status.ok` は候補ごとの真偽値です。`check` は1件でも失敗すると例外を送出します。失敗を含むバッチで損失や勾配を集約した場合は、その評価を棄却し、有効な入力で計算し直します。
 
-`prepare(..., limit=...)` は内部試行回数の上限を指定します。既定は7000です。実行例の16や32はこの合成流域用です。逆モードの計算量は上限に依存します。出力には選択地点の全外部ステップの系列と終端状態を保持します。逆伝播には追加のメモリが必要です。
-
-有限な勾配でも、乾湿境界や適応刻みの切り替わりで微小な入力変更への応答を表せない場合があります。`adjoint=True` は逆伝播のためにループの実行方法を変えます。どちらの経路でも、[刻み幅の変化を介した感度](verification/gradients.md#適応刻みを通じて生じる感度)が含まれ得ます。
-
-推定を始める前に、実際に変えたい入力を正負に少しずつ動かし、同じ開始条件から毎回計算し直してください。複数の変化幅で、勾配から予測した変化と実際の変化を比較します。期間を延ばして急に差が広がる場合は、短い区間から順に、地点系列と引き継ぐ状態のどこで差が広がるかを確認します。[研究用 API の検証範囲](verification/research.md)と[モデルの積分方法](model.md#積分と勾配)も参照してください。
+乾湿境界や適応刻みの切り替わりでは感度が急変し得ます。入力を正負に少しずつ動かし、複数の変化幅で微分から予測した変化と再計算の結果を比べてください。[研究用 API の検証範囲](verification/research.md)と[刻み幅の変化を介した感度](verification/gradients.md#適応刻みを通じて生じる感度)も参照してください。
