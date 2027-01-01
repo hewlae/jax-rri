@@ -73,7 +73,7 @@ JAX 変換の外で呼びます。Python 起動時に `JAX_PLATFORMS=cpu JAX_ENA
 
 `model.new_period(state) -> State`
 
-現在の貯留を期首貯留とし、累積降雨量・流出量・補正量をゼロに戻します。経過ステップ、降雨の時計、水深、累積浸透深、失敗情報を引き継ぎます。微分もこの境界を通ります。
+現在の貯留を期首貯留とし、累積降雨量・流出量・補正量をゼロに戻します。成功時は河道・斜面の最大試行回数もゼロに戻します。経過ステップ、降雨の時計、水深、累積浸透深、失敗情報を引き継ぎます。微分もこの境界を通ります。
 
 ### Model.adjust_river_depth
 
@@ -97,7 +97,7 @@ JAX 変換の外で呼びます。Python 起動時に `JAX_PLATFORMS=cpu JAX_ENA
 | `limit` | 正の Python int、既定 7000 | 外部ステップごとに河道・斜面それぞれに適用する試行回数上限。棄却も数える |
 | `enable_reverse` | Python bool、既定 False | True で上限回数のループを使い、逆モード微分に対応 |
 
-順計算と順モード微分には既定設定を使えます。逆モード微分を通す各区間では `model.with_settings(enable_reverse=True)` を使います。計算量は上限に依存します。
+順計算と順モード微分には既定設定を使えます。逆モード微分を通す各区間では `model.with_settings(enable_reverse=True)` を使います。逆モードの実行時間やメモリ使用量は上限に依存します。[上限を検討する手順](how-to.md#内部試行回数を調べる)を参照してください。
 
 ## Inputs
 
@@ -130,6 +130,10 @@ JAX 変換の外で呼びます。Python 起動時に `JAX_PLATFORMS=cpu JAX_ENA
 | `infiltrated` | (S,) | 累積浸透深（m） |
 | `adjustment_volume` | () | 集計開始以降の符号付き補正水量の合計（m³） |
 | `storage_reference` | () | 期首貯留に補正水量の合計を加えた値（m³） |
+| `max_river_attempts` | () int32 | 集計期間中の外部1ステップあたりの河道の最大試行回数。河道がなければ0 |
+| `max_slope_attempts` | () int32 | 同じ期間の外部1ステップあたりの斜面の最大試行回数 |
+
+試行回数には棄却した試行も含みます。初期化と `new_period` の直後は両方とも0です。区間を継続したり水深を補正したりしても、それまでの最大値を引き継ぎます。失敗した区間の終端には開始時の値が残るため、失敗の判定には `check` を使います。
 
 ### State.check
 

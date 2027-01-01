@@ -203,6 +203,23 @@ class State:
         return self._core.infiltrated
 
     @property
+    def max_river_attempts(self):
+        """Peak river attempts in one outer step this period, including retries.
+
+        Zero before the first step or when the domain has no river cells.
+        Failed intervals retain the starting value.
+        """
+        return self._core.max_river_attempts
+
+    @property
+    def max_slope_attempts(self):
+        """Peak slope attempts in one outer step this period, including retries.
+
+        Zero before the first step. Failed intervals retain the starting value.
+        """
+        return self._core.max_slope_attempts
+
+    @property
     def storage_reference(self):
         """Opening storage plus signed adjustments for this period (m³)."""
         return self._core.initial_storage
@@ -280,6 +297,8 @@ class RunSettings:
         Positive initial river trial duration (s), capped by the outer step.
     limit : int
         Positive attempt budget per adaptive integration, including retries.
+        Inspect State.max_river_attempts and State.max_slope_attempts after
+        a successful forward run. Other inputs may need a larger budget.
     enable_reverse : bool
         Use bounded loops for reverse-mode differentiation. Defaults to False.
     """
@@ -454,8 +473,8 @@ class Model:
         -------
         State
             On success, the same time, depths and accumulated infiltration
-            with reset totals and extrema. Current storage becomes the new
-            reference. Existing failures persist.
+            with reset totals and extrema, including both attempt maxima.
+            Current storage becomes the new reference. Existing failures persist.
         """
         code = self._check_state(state)
         initial = Initial(state.slope_depth, state.river_depth, state.infiltrated)

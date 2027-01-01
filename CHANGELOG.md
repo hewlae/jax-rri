@@ -4,6 +4,7 @@
 
 - [研究用 Python API](docs/research.md) の試験提供を開始しました。流域を準備し、区間ごとに斜面粗度・鉛直飽和透水係数・降雨を指定して、地点の平均流量・河道水深と終端状態を取得できます。
 - 助走後に時刻を保って水収支の集計をやり直す操作と、河道水深を補正して水量の増減を記録する操作を追加しました。
+- 逆モードの試行上限を検討できるよう、[河道・斜面別の最大試行回数](docs/research/how-to.md#内部試行回数を調べる)を終端状態から取得できます。
 - [合成流域での微分例](examples/research_window.py)、[操作手順](docs/research/how-to.md)、[API リファレンス](docs/research/reference.md)、[研究用 API の検証範囲](docs/verification/research.md)を追加しました。
 - 通常実行と研究用 API で降雨時刻の検査を共通化し、非有限の時刻を拒否します。更新時の注意点は[v0.4.0 リリース概要](docs/release/v0.4-release-notes.md)を参照してください。
 

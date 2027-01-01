@@ -106,6 +106,8 @@ def test_grid_location_without_a_gauge_file(tmp_path):
         assert m.gauge_names == () and m.gauge_cells.shape == (0, 2)
         assert result.gauge_depth.shape == result.discharge.shape == (2, 0)
         assert result.end.river_depth.shape == ((4,) if threshold == "1" else (0,))
+        assert result.end.max_river_attempts == (10 if threshold == "1" else 0)
+        assert result.end.max_slope_attempts == 1
         assert result.end.slope_depth.shape == (8,)
         assert result.balance.storage.shape == (2,)
 
