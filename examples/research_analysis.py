@@ -14,7 +14,7 @@ def main():
     print("原RRIの著作権は土木研究所（ICHARM）にあります。改変版JAX-RRIによる計算結果です。")
     with TemporaryDirectory() as directory:
         control = write_coupled_basin(Path(directory))
-        model = prepare(control, gauges={"middle": (2, 2), "downstream": (2, 3)}, limit=32)
+        model = prepare(control, gauges={"middle": (2, 2), "downstream": (2, 3)})
 
     inputs = model.default_inputs
     warm = model.run(model.start(), inputs, steps=6)

@@ -216,6 +216,49 @@ def cash_karp(rhs, x, dt, *, weighted_output=False):
     )
 
 
+# A fanout of 20 covers the default 7,000 trials in three nested loops.
+_TRIAL_BLOCK = 20
+
+
+@jax.custom_batching.custom_vmap
+def _any_active(predicate):
+    """Scalar block guard. Never use it to decide an individual trial."""
+    return predicate
+
+
+@_any_active.def_vmap
+def _batched_any_active(_size, _batched, predicate):
+    # A mapped cond becomes a select and would execute every inactive block.
+    # Reduce only the Boolean guard, including any enclosing vmap axes.
+    return _any_active(jnp.any(predicate)), False
+
+
+def _reverse_trials(active, advance, initial, limit):
+    """Group a static scan into checkpointed blocks, skipping completed subtrees.
+
+    'active' checks the exact trial limit as well as time, so padding the last
+    block cannot authorize an extra trial. Only the innermost loop advances
+    the integrator, with a separate decision for each batch member.
+    """
+    def block(step, count, *, individual):
+        def body(_, state):
+            running = active(state)
+            if not individual:
+                running = _any_active(running)
+            return lax.cond(running, step, lambda s: s, state)
+
+        def run(state):
+            return lax.fori_loop(0, count, jax.checkpoint(body), state)
+
+        return run
+
+    run = block(advance, min(limit, _TRIAL_BLOCK), individual=True)
+    while limit > _TRIAL_BLOCK:
+        limit = (limit + _TRIAL_BLOCK - 1) // _TRIAL_BLOCK
+        run = block(run, min(limit, _TRIAL_BLOCK), individual=False)
+    return run(initial)
+
+
 def integrate(x, extra, rhs, error_scale, t0, dt_initial, dt_min, settings, *,
               river=False, trace_reach=None, return_accuracy=False, observe_slope=False, graph_size=0):
     """Advance one interval, optionally returning the rejected minimum-step diagnostics."""
@@ -280,9 +323,7 @@ def integrate(x, extra, rhs, error_scale, t0, dt_initial, dt_min, settings, *,
     sample_time = None if river else t0 + jnp.minimum(end - t0, dt_initial)
     carry = (x, extra, t0, dt_initial, jnp.int32(0), jnp.int32(0), trace, sample_time, accuracy)
     if settings.adjoint:
-        def body(_, state):
-            return lax.cond(active(state), advance, lambda s: s, state)
-        carry = lax.fori_loop(0, settings.limit, jax.checkpoint(body), carry)
+        carry = _reverse_trials(active, advance, carry, settings.limit)
     else:
         carry = lax.while_loop(active, advance, carry)
     values, integral, time, _, attempts, at_minimum, trace, _, accuracy = carry

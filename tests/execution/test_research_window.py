@@ -90,15 +90,16 @@ def test_restart_matches_continuous_run_with_changed_inputs(control):
 
 
 def test_jitted_objective_and_derivatives(control):
-    model = prepare(load_case(control.parent), gauges=["downstream"], limit=16)
+    model = prepare(load_case(control.parent), gauges=["downstream"])
     u = model.default_inputs
 
-    def loss(x, reverse=False):
+    def loss(x, reverse=False, limit=model.settings.limit):
         # Frame zero marks the start time and must not contribute any rainfall.
         rain = (u.rain * x[2]).at[0].set(0.01)
         start = model.start(river_depth=model.initial_river_depth * x[1])
         trial = u.replace(slope_n=u.slope_n * x[0], rain=rain, ksv=u.ksv * x[3])
-        window = model.with_settings(enable_reverse=reverse).run(start, trial, steps=4)
+        configured = model.with_settings(enable_reverse=reverse, limit=limit)
+        window = configured.run(start, trial, steps=4)
         assert window.discharge.shape == window.gauge_depth.shape == (4, 1)
         return jnp.mean((window.discharge / 0.1)**2 + (window.gauge_depth / 0.1)**2), window
 
@@ -106,6 +107,17 @@ def test_jitted_objective_and_derivatives(control):
     differentiate = jax.jit(jax.value_and_grad(lambda z: loss(z, True), has_aux=True))
     (value, window), grad = differentiate(x)
     window.check(value, grad)
+
+    # The same objective also fits in a single short block.
+    compact = jax.jit(jax.value_and_grad(lambda z: loss(z, True, 16), has_aux=True))
+    (small_value, small), small_grad = compact(x)
+    small.check(small_value, small_grad)
+    np.testing.assert_allclose(small.discharge, window.discharge, rtol=5e-12, atol=1e-12)
+    np.testing.assert_allclose(small_value, value, rtol=5e-12)
+    np.testing.assert_allclose(small_grad, grad, rtol=1e-9)
+    np.testing.assert_array_equal(small.end.max_river_attempts, window.end.max_river_attempts)
+    np.testing.assert_array_equal(small.end.max_slope_attempts, window.end.max_slope_attempts)
+
     # 8 mm/h over 8 cells of 100 m by 100 m for 20 minutes.
     np.testing.assert_allclose(window.balance.rain[-1], 0.008 * 80000 / 3, rtol=1e-12)
     assert (np.abs(grad) > 1e-6).all()

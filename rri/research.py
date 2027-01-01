@@ -297,10 +297,11 @@ class RunSettings:
         Positive initial river trial duration (s), capped by the outer step.
     limit : int
         Positive attempt budget per adaptive integration, including retries.
-        Inspect State.max_river_attempts and State.max_slope_attempts after
-        a successful forward run. Other inputs may need a larger budget.
+        Normally leave this at its default. State.max_river_attempts and
+        State.max_slope_attempts report usage in successful runs.
     enable_reverse : bool
-        Use bounded loops for reverse-mode differentiation. Defaults to False.
+        Use checkpointed blocks for reverse-mode differentiation. Defaults
+        to False for ordinary runs and forward-mode differentiation.
     """
 
     river_dt: int
@@ -547,7 +548,7 @@ class Model:
         Check the returned status on the host after JAX transformations,
         before using results. For reverse mode, capture a model configured
         with enable_reverse=True and return status as auxiliary data alongside
-        the objective.
+        the objective. No preliminary run is required to size the blocks.
         """
         code = self._check_state(state)
         if not isinstance(inputs, Inputs) or inputs._owner is not self.default_inputs._owner:

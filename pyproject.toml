@@ -42,6 +42,7 @@ include = [
     "/tests/physics/test_*.py", "/tests/execution/test_*.py", "/tests/verification/test_*.py",
     "/tests/fixtures/river-reference.json", "/tests/fixtures/surface-reference.json",
     "/tests/fixtures/rk-reference.json",
+    "/scripts/benchmark_reverse.py",
     "/scripts/check_direct_input.py", "/scripts/check_native_io.py",
     "/scripts/export_local_reference.py",
     "/scripts/ifx", "/scripts/export_river_reference.py", "/scripts/visualize_hs.py",
