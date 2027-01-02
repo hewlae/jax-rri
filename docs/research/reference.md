@@ -97,9 +97,9 @@ JAX 変換の外で呼びます。Python 起動時に `JAX_PLATFORMS=cpu JAX_ENA
 | --- | --- | --- |
 | `river_dt` | 正の Python int、流域の設定値 | 河道の初回試行刻み（秒）。外部刻みを超える値を指定すると、計算時に外部刻みに制限される |
 | `limit` | 正の Python int、既定 7000 | 外部ステップごとに河道・斜面それぞれに適用する試行回数上限。棄却も数える |
-| `enable_reverse` | Python bool、既定 False | True で上限回数のループを使い、逆モード微分に対応 |
+| `enable_reverse` | Python bool、既定 False | True で逆モード微分に対応。積分完了後の反復をブロック単位で省く |
 
-順計算と順モード微分には既定設定を使えます。逆モード微分を通す各区間では `model.with_settings(enable_reverse=True)` を使います。逆モードの実行時間やメモリ使用量は上限に依存します。[上限を検討する手順](how-to.md#内部試行回数を調べる)を参照してください。
+順計算と順モード微分には既定設定を使えます。逆モード微分を通す各区間では `model.with_settings(enable_reverse=True)` を使います。通常は試行上限を変更する必要はありません。上限までに積分を完了できなければ失敗します。ちょうど最後の試行で完了した場合、上限超過にはなりません。[試行回数の確認](how-to.md#内部試行回数を調べる)・[逆モードと試行上限](../verification/research.md#逆モードと試行上限)
 
 ## Inputs
 
